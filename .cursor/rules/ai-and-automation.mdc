@@ -1,0 +1,13 @@
+---
+description: AI and automation governance
+globs: apps/**/{ai,automation,intelligence,automations,settings}/**/*.{ts,tsx}
+alwaysApply: false
+---
+
+# AI and automation
+
+- Autonomy levels 1–4 configurable; level 5 blocked in this deployment.
+- Org AI disable in `/settings/ai` must be respected by chat/assist.
+- Automations are deterministic rules (`/automations`); visual React Flow studio is incremental.
+- Document intelligence UI may simulate OCR; never claim production model accuracy.
+- AI must not write DB outside validated Nest services.

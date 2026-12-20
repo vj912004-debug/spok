@@ -1,0 +1,13 @@
+---
+description: Business workflow and conversion rules
+globs: apps/{web,api}/**/*.{ts,tsx}
+alwaysApply: false
+---
+
+# Business workflows
+
+- Trace WF001–WF030 in `docs/WORKFLOW_REGISTRY.md`.
+- Conversions must keep source refs, party, lines, taxes where APIs support them.
+- Never skip APPROVED / QC / credit gates for convenience.
+- Partial conversions and duplicate prevention belong in Nest services when possible.
+- Challan custody lives in `packingListJson` until dedicated schema lands; use `/challans`.

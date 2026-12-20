@@ -1,0 +1,12 @@
+---
+description: AI intelligence and recommendation lifecycle
+globs: apps/web/src/components/ai/**/*,apps/api/src/ai/**/*,apps/web/src/app/(app)/settings/ai/**/*
+---
+
+# AI intelligence
+
+- AI assists only; never bypass RBAC or approvals.
+- Never invent GST, stock balances, or money amounts.
+- Simulated predictions/OCR must be labeled in UI.
+- Recommendations must revalidate against live Nest data before execution.
+- Autonomy level 5 remains blocked; gate via AI settings.

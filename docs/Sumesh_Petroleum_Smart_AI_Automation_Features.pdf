@@ -1,0 +1,772 @@
+%PDF-1.4
+%‚„œ”
+1 0 obj
+<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>
+endobj
+2 0 obj
+<< /Length 1306 >>
+stream
+BT
+/F1 18 Tf
+1 0 0 1 48 772.0 Tm
+(SUMESH PETROLEUM ERP) Tj
+/F1 14 Tf
+1 0 0 1 48 754.0 Tm
+(Smart ∑ Automation ∑ AI Feature Catalogue) Tj
+/F1 10 Tf
+1 0 0 1 48 735.0 Tm
+(Industrial ERP / CRM for Manufacturing, Service & Rental) Tj
+/F1 10 Tf
+1 0 0 1 48 722.0 Tm
+(Capability overview  |  13 December 2026) Tj
+/F1 12 Tf
+1 0 0 1 48 690.0 Tm
+(SNAPSHOT) Tj
+/F1 10 Tf
+1 0 0 1 48 677.0 Tm
+(Smart features \(S001-S075\):     75 in catalogue  |  50 live / in product) Tj
+/F1 10 Tf
+1 0 0 1 48 664.0 Tm
+(Automation \(AU001-AU075\):       75 in catalogue  |  26 live / in product) Tj
+/F1 10 Tf
+1 0 0 1 48 651.0 Tm
+(AI features \(AI001-AI100\):      100 in catalogue  |  8 live / in product*) Tj
+/F1 10 Tf
+1 0 0 1 48 638.0 Tm
+(Intelligent workspaces:         25 in catalogue  |  25 live / in product) Tj
+/F1 10 Tf
+1 0 0 1 48 625.0 Tm
+(One-click workflows:            30 in catalogue  |  30 live / in product) Tj
+/F1 8 Tf
+1 0 0 1 48 605.0 Tm
+(*Live / in product includes verified capabilities, shipped UI on Nest APIs, and clearly) Tj
+/F1 8 Tf
+1 0 0 1 48 595.0 Tm
+(labeled AI simulations. AI assists only ? never invents GST/stock/money or bypasses) Tj
+/F1 8 Tf
+1 0 0 1 48 585.0 Tm
+(approvals.) Tj
+ET
+BT
+/F1 7 Tf
+1 0 0 1 48 24 Tm
+(Sumesh Petroleum ERP ? Smart / Automation / AI catalogue) Tj
+1 0 0 1 507 24 Tm
+(Page 1) Tj
+ET
+endstream
+endobj
+3 0 obj
+<< /Type /Page /Parent 14 0 R /MediaBox [0 0 595 842] /Contents 2 0 R /Resources << /Font << /F1 1 0 R >> >> >>
+endobj
+4 0 obj
+<< /Length 5024 >>
+stream
+BT
+/F1 13 Tf
+1 0 0 1 48 777.0 Tm
+(1. HOW INTELLIGENCE WORKS IN THIS ERP) Tj
+/F1 9 Tf
+1 0 0 1 48 762.0 Tm
+(Sumesh Petroleum ERP is a live Next.js + NestJS + Prisma system. Smart UX, rule-based) Tj
+/F1 9 Tf
+1 0 0 1 48 751.0 Tm
+(automation, and AI assist layers sit on real business records ? not a parallel mock ERP.) Tj
+/F1 9 Tf
+1 0 0 1 48 736.0 Tm
+(SMART FEATURES ? Search, drafts, tables, previews, journeys, and conversion UX that make) Tj
+/F1 9 Tf
+1 0 0 1 48 725.0 Tm
+(daily work faster without changing business rules.) Tj
+/F1 9 Tf
+1 0 0 1 48 710.0 Tm
+(AUTOMATION ? Allow-listed Nest rules \(notifications, tasks, threshold scans\). Sensitive) Tj
+/F1 9 Tf
+1 0 0 1 48 699.0 Tm
+(finance/stock actions stay approval-gated. Templates can be seeded disabled for review.) Tj
+/F1 9 Tf
+1 0 0 1 48 684.0 Tm
+(AI FEATURES ? Optional assist \(drafts, lead scores, document IQ\). Outputs are drafts with) Tj
+/F1 9 Tf
+1 0 0 1 48 673.0 Tm
+(confidence and source labels; operators review before save/send.) Tj
+/F1 13 Tf
+1 0 0 1 48 646.0 Tm
+(2. TYPES OF SMART FEATURES IN THE SOFTWARE) Tj
+/F1 9 Tf
+1 0 0 1 48 634.0 Tm
+(The smart catalogue has 75 IDs. 50 are live or in product today.) Tj
+/F1 11 Tf
+1 0 0 1 48 616.0 Tm
+(NAVIGATION & DISCOVERY) Tj
+/F1 8 Tf
+1 0 0 1 48 606.0 Tm
+(S001 Global search [Live]) Tj
+/F1 8 Tf
+1 0 0 1 48 596.0 Tm
+(S002 Command palette [Live]) Tj
+/F1 8 Tf
+1 0 0 1 48 586.0 Tm
+(S003 Global quick-create [Live]) Tj
+/F1 8 Tf
+1 0 0 1 48 576.0 Tm
+(S004 Personalized employee dashboards [In product]) Tj
+/F1 8 Tf
+1 0 0 1 48 566.0 Tm
+(S005 Role-based sidebar [Live]) Tj
+/F1 8 Tf
+1 0 0 1 48 556.0 Tm
+(S006 Favorite modules and records [Live]) Tj
+/F1 8 Tf
+1 0 0 1 48 546.0 Tm
+(S007 Recently opened records [Live]) Tj
+/F1 8 Tf
+1 0 0 1 48 536.0 Tm
+(S008 Multiple record tabs [In product]) Tj
+/F1 8 Tf
+1 0 0 1 48 526.0 Tm
+(S013 Customizable table columns [In product]) Tj
+/F1 8 Tf
+1 0 0 1 48 516.0 Tm
+(S019 Recently used item suggestions [In product]) Tj
+/F1 8 Tf
+1 0 0 1 48 506.0 Tm
+(S040 Smart priority dashboard [In product]) Tj
+/F1 11 Tf
+1 0 0 1 48 492.0 Tm
+(FORMS, DRAFTS & DATA ENTRY) Tj
+/F1 8 Tf
+1 0 0 1 48 482.0 Tm
+(S016 Smart form autofill [In product]) Tj
+/F1 8 Tf
+1 0 0 1 48 472.0 Tm
+(S017 Automatic draft saving and recovery [In product]) Tj
+/F1 8 Tf
+1 0 0 1 48 462.0 Tm
+(S018 Copy previous transactions [In product]) Tj
+/F1 8 Tf
+1 0 0 1 48 452.0 Tm
+(S022 Bulk record operations [In product]) Tj
+/F1 8 Tf
+1 0 0 1 48 442.0 Tm
+(S025 Duplicate record validation [In product]) Tj
+/F1 11 Tf
+1 0 0 1 48 428.0 Tm
+(TABLES, LISTS & VIEWS) Tj
+/F1 8 Tf
+1 0 0 1 48 418.0 Tm
+(S010 Quick record preview drawer [In product]) Tj
+/F1 8 Tf
+1 0 0 1 48 408.0 Tm
+(S012 Saved filters and custom views [In product]) Tj
+/F1 8 Tf
+1 0 0 1 48 398.0 Tm
+(S023 Excel import and export [In product]) Tj
+/F1 8 Tf
+1 0 0 1 48 388.0 Tm
+(S060 Digital quality inspection checklists [In product]) Tj
+/F1 11 Tf
+1 0 0 1 48 374.0 Tm
+(WORKFLOW & TIMELINES) Tj
+/F1 8 Tf
+1 0 0 1 48 364.0 Tm
+(S035 Complete order journey tracking [In product]) Tj
+/F1 8 Tf
+1 0 0 1 48 354.0 Tm
+(S054 Material custody tracking [In product]) Tj
+/F1 11 Tf
+1 0 0 1 48 340.0 Tm
+(DOCUMENTS & SHARING) Tj
+/F1 8 Tf
+1 0 0 1 48 330.0 Tm
+(S029 Automatic document numbering [Live]) Tj
+/F1 8 Tf
+1 0 0 1 48 320.0 Tm
+(S031 One-click document conversions [Live]) Tj
+/F1 8 Tf
+1 0 0 1 48 310.0 Tm
+(S033 Related document linking [In product]) Tj
+/F1 8 Tf
+1 0 0 1 48 300.0 Tm
+(S041 Automatic PDF generation [In product]) Tj
+/F1 8 Tf
+1 0 0 1 48 290.0 Tm
+(S045 One-click email and WhatsApp sharing [In product]) Tj
+/F1 8 Tf
+1 0 0 1 48 280.0 Tm
+(S050 Drag-and-drop document uploads [In product]) Tj
+/F1 8 Tf
+1 0 0 1 48 270.0 Tm
+(S051 Barcode and QR scanning [In product]) Tj
+/F1 11 Tf
+1 0 0 1 48 256.0 Tm
+(OPERATIONS UX) Tj
+/F1 8 Tf
+1 0 0 1 48 246.0 Tm
+(S052 Real-time stock availability [In product]) Tj
+/F1 8 Tf
+1 0 0 1 48 236.0 Tm
+(S057 Production Gantt charts [In product]) Tj
+/F1 8 Tf
+1 0 0 1 48 226.0 Tm
+(S063 Equipment digital passport [In product]) Tj
+/F1 11 Tf
+1 0 0 1 48 212.0 Tm
+(MOBILE & FIELD) Tj
+/F1 8 Tf
+1 0 0 1 48 202.0 Tm
+(S024 Smart field validation [Live]) Tj
+/F1 8 Tf
+1 0 0 1 48 192.0 Tm
+(S066 Mobile-responsive ERP [In product]) Tj
+/F1 8 Tf
+1 0 0 1 48 182.0 Tm
+(S070 Mobile service job cards [In product]) Tj
+/F1 8 Tf
+1 0 0 1 48 172.0 Tm
+(S071 Mobile approval actions [In product]) Tj
+/F1 11 Tf
+1 0 0 1 48 158.0 Tm
+(OTHER) Tj
+/F1 8 Tf
+1 0 0 1 48 148.0 Tm
+(S009 Keyboard shortcuts [In product]) Tj
+/F1 8 Tf
+1 0 0 1 48 138.0 Tm
+(S015 Light, dark and system themes [In product]) Tj
+/F1 8 Tf
+1 0 0 1 48 128.0 Tm
+(S020 Dependent dropdowns [In product]) Tj
+/F1 8 Tf
+1 0 0 1 48 118.0 Tm
+(S026 Unsaved-change warnings [Live]) Tj
+/F1 8 Tf
+1 0 0 1 48 108.0 Tm
+(S028 Automatic calculations [Live]) Tj
+/F1 8 Tf
+1 0 0 1 48 98.0 Tm
+(S032 Automatic data transfer between modules [In product]) Tj
+/F1 8 Tf
+1 0 0 1 48 88.0 Tm
+(S037 Contextual next-step actions [Live]) Tj
+ET
+BT
+/F1 7 Tf
+1 0 0 1 48 24 Tm
+(Sumesh Petroleum ERP ? Smart / Automation / AI catalogue) Tj
+1 0 0 1 507 24 Tm
+(Page 2) Tj
+ET
+endstream
+endobj
+5 0 obj
+<< /Type /Page /Parent 14 0 R /MediaBox [0 0 595 842] /Contents 4 0 R /Resources << /Font << /F1 1 0 R >> >> >>
+endobj
+6 0 obj
+<< /Length 712 >>
+stream
+BT
+/F1 8 Tf
+1 0 0 1 48 784.0 Tm
+(S038 Centralized approval inbox [Live]) Tj
+/F1 8 Tf
+1 0 0 1 48 774.0 Tm
+(S039 Centralized task management [In product]) Tj
+/F1 8 Tf
+1 0 0 1 48 764.0 Tm
+(S044 One-click printing and downloading [In product]) Tj
+/F1 8 Tf
+1 0 0 1 48 754.0 Tm
+(S059 Digital shop-floor job cards [In product]) Tj
+/F1 8 Tf
+1 0 0 1 48 744.0 Tm
+(S061 Service engineer dispatch board [In product]) Tj
+/F1 8 Tf
+1 0 0 1 48 734.0 Tm
+(S062 Interactive rental availability calendar [Live]) Tj
+/F1 8 Tf
+1 0 0 1 48 724.0 Tm
+(S075 Offline data entry and controlled sync [In product]) Tj
+ET
+BT
+/F1 7 Tf
+1 0 0 1 48 24 Tm
+(Sumesh Petroleum ERP ? Smart / Automation / AI catalogue) Tj
+1 0 0 1 507 24 Tm
+(Page 3) Tj
+ET
+endstream
+endobj
+7 0 obj
+<< /Type /Page /Parent 14 0 R /MediaBox [0 0 595 842] /Contents 6 0 R /Resources << /Font << /F1 1 0 R >> >> >>
+endobj
+8 0 obj
+<< /Length 3429 >>
+stream
+BT
+/F1 13 Tf
+1 0 0 1 48 777.0 Tm
+(3. TYPES OF AUTOMATION IN THE SOFTWARE) Tj
+/F1 9 Tf
+1 0 0 1 48 766.0 Tm
+(The automation catalogue has 75 IDs. 26 are represented in product \(rules studio, seed) Tj
+/F1 9 Tf
+1 0 0 1 48 755.0 Tm
+(templates, or existing engines\).) Tj
+/F1 9 Tf
+1 0 0 1 48 741.0 Tm
+(Engine capabilities: Automation Studio \(/automations\), visual canvas, enable/disable,) Tj
+/F1 9 Tf
+1 0 0 1 48 730.0 Tm
+(dry-run/run, run-due jobs, and seed templates for quotation follow-ups, stock reorder,) Tj
+/F1 9 Tf
+1 0 0 1 48 719.0 Tm
+(rental expiry, service SLA, and production delay alerts.) Tj
+/F1 11 Tf
+1 0 0 1 48 702.0 Tm
+(SALES & CRM AUTOMATION) Tj
+/F1 8 Tf
+1 0 0 1 48 692.0 Tm
+(AU003 Automatic quotation follow-ups [In product]) Tj
+/F1 8 Tf
+1 0 0 1 48 682.0 Tm
+(AU004 Automatic quotation expiry reminders [In product]) Tj
+/F1 11 Tf
+1 0 0 1 48 668.0 Tm
+(ENGINEERING & MANUFACTURING) Tj
+/F1 8 Tf
+1 0 0 1 48 658.0 Tm
+(AU011 Automatic BOM costing [Live]) Tj
+/F1 8 Tf
+1 0 0 1 48 648.0 Tm
+(AU015 Automatic material requirement planning [In product]) Tj
+/F1 8 Tf
+1 0 0 1 48 638.0 Tm
+(AU017 Automatic material shortage detection [In product]) Tj
+/F1 8 Tf
+1 0 0 1 48 628.0 Tm
+(AU022 Automatic production delay alerts [In product]) Tj
+/F1 8 Tf
+1 0 0 1 48 618.0 Tm
+(AU037 Automatic outward material tracking [In product]) Tj
+/F1 8 Tf
+1 0 0 1 48 608.0 Tm
+(AU047 Automatic material custody updates [In product]) Tj
+/F1 11 Tf
+1 0 0 1 48 594.0 Tm
+(PURCHASE & INVENTORY) Tj
+/F1 8 Tf
+1 0 0 1 48 584.0 Tm
+(AU026 Automatic purchase approval routing [In product]) Tj
+/F1 8 Tf
+1 0 0 1 48 574.0 Tm
+(AU030 Automatic reorder alerts [In product]) Tj
+/F1 8 Tf
+1 0 0 1 48 564.0 Tm
+(AU031 Automatic min/max stock monitoring [In product]) Tj
+/F1 11 Tf
+1 0 0 1 48 550.0 Tm
+(DISPATCH, CHALLAN & RENTAL) Tj
+/F1 8 Tf
+1 0 0 1 48 540.0 Tm
+(AU036 Automatic challan data autofill [In product]) Tj
+/F1 8 Tf
+1 0 0 1 48 530.0 Tm
+(AU038 Automatic pending return quantity calculation [In product]) Tj
+/F1 8 Tf
+1 0 0 1 48 520.0 Tm
+(AU039 Automatic upcoming return reminders [Labeled simulation]) Tj
+/F1 8 Tf
+1 0 0 1 48 510.0 Tm
+(AU040 Automatic overdue challan escalation [In product]) Tj
+/F1 8 Tf
+1 0 0 1 48 500.0 Tm
+(AU046 Automatic rental and service challan linking [In product]) Tj
+/F1 8 Tf
+1 0 0 1 48 490.0 Tm
+(AU061 Automatic rental booking conflict prevention [Live]) Tj
+/F1 8 Tf
+1 0 0 1 48 480.0 Tm
+(AU063 Automatic rental period tracking [In product]) Tj
+/F1 8 Tf
+1 0 0 1 48 470.0 Tm
+(AU064 Automatic recurring rental invoice drafts [In product]) Tj
+/F1 8 Tf
+1 0 0 1 48 460.0 Tm
+(AU065 Automatic rental expiry reminders [In product]) Tj
+/F1 11 Tf
+1 0 0 1 48 446.0 Tm
+(QUALITY & SERVICE) Tj
+/F1 8 Tf
+1 0 0 1 48 436.0 Tm
+(AU055 Automatic AMC and CMC coverage checking [In product]) Tj
+/F1 8 Tf
+1 0 0 1 48 426.0 Tm
+(AU056 Automatic service SLA monitoring [In product]) Tj
+/F1 8 Tf
+1 0 0 1 48 416.0 Tm
+(AU058 Automatic AMC renewal reminders [In product]) Tj
+/F1 11 Tf
+1 0 0 1 48 402.0 Tm
+(FINANCE & APPROVALS) Tj
+/F1 8 Tf
+1 0 0 1 48 392.0 Tm
+(AU071 Automatic outstanding payment reminders [In product]) Tj
+/F1 11 Tf
+1 0 0 1 48 378.0 Tm
+(OTHER) Tj
+/F1 8 Tf
+1 0 0 1 48 368.0 Tm
+(AU054 Automatic warranty eligibility checking [In product]) Tj
+/F1 8 Tf
+1 0 0 1 48 358.0 Tm
+(AU070 Automatic GST and accounting calculations [Live]) Tj
+ET
+BT
+/F1 7 Tf
+1 0 0 1 48 24 Tm
+(Sumesh Petroleum ERP ? Smart / Automation / AI catalogue) Tj
+1 0 0 1 507 24 Tm
+(Page 4) Tj
+ET
+endstream
+endobj
+9 0 obj
+<< /Type /Page /Parent 14 0 R /MediaBox [0 0 595 842] /Contents 8 0 R /Resources << /Font << /F1 1 0 R >> >> >>
+endobj
+10 0 obj
+<< /Length 2677 >>
+stream
+BT
+/F1 13 Tf
+1 0 0 1 48 777.0 Tm
+(4. TYPES OF AI FEATURES IN THE SOFTWARE) Tj
+/F1 9 Tf
+1 0 0 1 48 766.0 Tm
+(The AI catalogue has 100 IDs. 8 have a product surface today. Most advanced predictive) Tj
+/F1 9 Tf
+1 0 0 1 48 755.0 Tm
+(models remain roadmap \(backend-required\).) Tj
+/F1 9 Tf
+1 0 0 1 48 741.0 Tm
+(What users get today: AI Assist \(quotation copy, follow-up messages, payment reminders,) Tj
+/F1 9 Tf
+1 0 0 1 48 730.0 Tm
+(service reports, lead scoring\), floating AI panel, document intelligence workspace,) Tj
+/F1 9 Tf
+1 0 0 1 48 719.0 Tm
+(confidence + sources on assist responses, AI settings / autonomy \(assist-only ? not) Tj
+/F1 9 Tf
+1 0 0 1 48 708.0 Tm
+(Level-5 autonomous posting\).) Tj
+/F1 11 Tf
+1 0 0 1 48 691.0 Tm
+(AI FEATURES LIVE / IN PRODUCT) Tj
+/F1 8 Tf
+1 0 0 1 48 681.0 Tm
+(AI001 AI document scanning [Labeled simulation]) Tj
+/F1 8 Tf
+1 0 0 1 48 671.0 Tm
+(AI002 Intelligent OCR data extraction [Labeled simulation]) Tj
+/F1 8 Tf
+1 0 0 1 48 661.0 Tm
+(AI003 Automatic document classification [Labeled simulation]) Tj
+/F1 8 Tf
+1 0 0 1 48 651.0 Tm
+(AI012 Document-to-transaction draft conversion [Labeled simulation]) Tj
+/F1 8 Tf
+1 0 0 1 48 641.0 Tm
+(AI014 AI document summarization [Labeled simulation]) Tj
+/F1 8 Tf
+1 0 0 1 48 631.0 Tm
+(AI015 AI extraction confidence scoring [Labeled simulation]) Tj
+/F1 8 Tf
+1 0 0 1 48 621.0 Tm
+(AI019 AI lead scoring [In product]) Tj
+/F1 8 Tf
+1 0 0 1 48 611.0 Tm
+(AI028 Intelligent follow-up message drafting [In product]) Tj
+/F1 11 Tf
+1 0 0 1 48 589.0 Tm
+(AI CAPABILITY TYPES \(CATALOGUE / PROGRAM\)) Tj
+/F1 9 Tf
+1 0 0 1 48 577.0 Tm
+(? Document IQ) Tj
+/F1 8 Tf
+1 0 0 1 48 567.0 Tm
+(  OCR, classification, extraction from PO/invoice/challan/receipts, confidence scoring) Tj
+/F1 9 Tf
+1 0 0 1 48 555.0 Tm
+(? Conversational CRM) Tj
+/F1 8 Tf
+1 0 0 1 48 545.0 Tm
+(  Email/WhatsApp inquiry understanding, lead classification, follow-up drafting) Tj
+/F1 9 Tf
+1 0 0 1 48 533.0 Tm
+(? Sales intelligence) Tj
+/F1 8 Tf
+1 0 0 1 48 523.0 Tm
+(  Scoring, conversion prediction, pricing guidance, forecasting \(assist/draft only\)) Tj
+/F1 9 Tf
+1 0 0 1 48 511.0 Tm
+(? Manufacturing intelligence) Tj
+/F1 8 Tf
+1 0 0 1 48 501.0 Tm
+(  Delay/bottleneck prediction, scheduling hints, scrap anomaly flags) Tj
+/F1 9 Tf
+1 0 0 1 48 489.0 Tm
+(? Supply & vendor IQ) Tj
+/F1 8 Tf
+1 0 0 1 48 479.0 Tm
+(  Vendor ranking, delivery risk, abnormal price detection) Tj
+/F1 9 Tf
+1 0 0 1 48 467.0 Tm
+(? Risk & finance assist) Tj
+/F1 8 Tf
+1 0 0 1 48 457.0 Tm
+(  Credit risk, payment reminders, anomaly highlights with human approval) Tj
+ET
+BT
+/F1 7 Tf
+1 0 0 1 48 24 Tm
+(Sumesh Petroleum ERP ? Smart / Automation / AI catalogue) Tj
+1 0 0 1 507 24 Tm
+(Page 5) Tj
+ET
+endstream
+endobj
+11 0 obj
+<< /Type /Page /Parent 14 0 R /MediaBox [0 0 595 842] /Contents 10 0 R /Resources << /Font << /F1 1 0 R >> >> >>
+endobj
+12 0 obj
+<< /Length 5226 >>
+stream
+BT
+/F1 13 Tf
+1 0 0 1 48 777.0 Tm
+(5. INTELLIGENT WORKSPACES) Tj
+/F1 9 Tf
+1 0 0 1 48 765.0 Tm
+(Specialized command surfaces that combine live KPIs, queues, and AI/automation entry points.) Tj
+/F1 8 Tf
+1 0 0 1 48 751.0 Tm
+(WS001 Executive Command Center [In product]) Tj
+/F1 8 Tf
+1 0 0 1 48 741.0 Tm
+(WS002 My Smart Workspace [Live]) Tj
+/F1 8 Tf
+1 0 0 1 48 731.0 Tm
+(WS003 Smart Priority Center [In product]) Tj
+/F1 8 Tf
+1 0 0 1 48 721.0 Tm
+(WS004 Central Approval Inbox [Live]) Tj
+/F1 8 Tf
+1 0 0 1 48 711.0 Tm
+(WS005 Business Risk Radar [In product]) Tj
+/F1 8 Tf
+1 0 0 1 48 701.0 Tm
+(WS006 Enterprise Intelligence Center [Live]) Tj
+/F1 8 Tf
+1 0 0 1 48 691.0 Tm
+(WS007 Visual Automation Studio [In product]) Tj
+/F1 8 Tf
+1 0 0 1 48 681.0 Tm
+(WS008 AI Document Intelligence Center [In product]) Tj
+/F1 8 Tf
+1 0 0 1 48 671.0 Tm
+(WS009 Business Simulation Lab [In product]) Tj
+/F1 8 Tf
+1 0 0 1 48 661.0 Tm
+(WS010 Process Intelligence Center [In product]) Tj
+/F1 8 Tf
+1 0 0 1 48 651.0 Tm
+(WS011 Customer 360∞ [Live]) Tj
+/F1 8 Tf
+1 0 0 1 48 641.0 Tm
+(WS012 Vendor 360∞ [In product]) Tj
+/F1 8 Tf
+1 0 0 1 48 631.0 Tm
+(WS013 Equipment 360∞ [Live]) Tj
+/F1 8 Tf
+1 0 0 1 48 621.0 Tm
+(WS014 Order 360∞ [In product]) Tj
+/F1 8 Tf
+1 0 0 1 48 611.0 Tm
+(WS015 Material 360∞ [In product]) Tj
+/F1 8 Tf
+1 0 0 1 48 601.0 Tm
+(WS016 Manufacturing Digital Passport [In product]) Tj
+/F1 8 Tf
+1 0 0 1 48 591.0 Tm
+(WS017 Equipment Digital Twin [In product]) Tj
+/F1 8 Tf
+1 0 0 1 48 581.0 Tm
+(WS018 Challan Command Center [Live]) Tj
+/F1 8 Tf
+1 0 0 1 48 571.0 Tm
+(WS019 Production Planning Board [In product]) Tj
+/F1 8 Tf
+1 0 0 1 48 561.0 Tm
+(WS020 Service Engineer Dispatch Board [In product]) Tj
+/F1 8 Tf
+1 0 0 1 48 551.0 Tm
+(WS021 Rental Fleet Availability Center [Live]) Tj
+/F1 8 Tf
+1 0 0 1 48 541.0 Tm
+(WS022 Warehouse Operations Center [In product]) Tj
+/F1 8 Tf
+1 0 0 1 48 531.0 Tm
+(WS023 Gate Security Workspace [In product]) Tj
+/F1 8 Tf
+1 0 0 1 48 521.0 Tm
+(WS024 Exception Management Center [In product]) Tj
+/F1 8 Tf
+1 0 0 1 48 511.0 Tm
+(WS025 Business Opportunity Center [In product]) Tj
+/F1 13 Tf
+1 0 0 1 48 484.0 Tm
+(6. ONE-CLICK WORKFLOW CONVERSIONS) Tj
+/F1 9 Tf
+1 0 0 1 48 472.0 Tm
+(Live Nest convert APIs preserve source references \(examples of shipped workflows\):) Tj
+/F1 8 Tf
+1 0 0 1 48 458.0 Tm
+(WF001 Lead ? Inquiry ? Quotation [In product]) Tj
+/F1 8 Tf
+1 0 0 1 48 448.0 Tm
+(WF002 Quotation ? Sales Order [Live]) Tj
+/F1 8 Tf
+1 0 0 1 48 438.0 Tm
+(WF003 Sales Order ? Manufacturing Order [Live]) Tj
+/F1 8 Tf
+1 0 0 1 48 428.0 Tm
+(WF004 Sales Order ? Service Work Order [In product]) Tj
+/F1 8 Tf
+1 0 0 1 48 418.0 Tm
+(WF005 Sales Order ? Rental Contract [In product]) Tj
+/F1 8 Tf
+1 0 0 1 48 408.0 Tm
+(WF006 Approved BOM ? Material Requirement [In product]) Tj
+/F1 8 Tf
+1 0 0 1 48 398.0 Tm
+(WF007 Material Shortage ? Purchase Requisition [In product]) Tj
+/F1 8 Tf
+1 0 0 1 48 388.0 Tm
+(WF008 Purchase Requisition ? RFQ [In product]) Tj
+/F1 8 Tf
+1 0 0 1 48 378.0 Tm
+(WF009 Approved Vendor Quotation ? Purchase Order [In product]) Tj
+/F1 8 Tf
+1 0 0 1 48 368.0 Tm
+(WF010 Purchase Order ? GRN [Live]) Tj
+/F1 8 Tf
+1 0 0 1 48 358.0 Tm
+(WF011 GRN ? Quality Inspection [In product]) Tj
+/F1 8 Tf
+1 0 0 1 48 348.0 Tm
+(WF012 Material Requisition ? Material Issue [In product]) Tj
+/F1 8 Tf
+1 0 0 1 48 338.0 Tm
+(WF013 Material Request ? Returnable Challan [In product]) Tj
+/F1 8 Tf
+1 0 0 1 48 328.0 Tm
+(WF014 Challan ? Gate Pass [In product]) Tj
+/F1 8 Tf
+1 0 0 1 48 318.0 Tm
+(WF015 Job Work Outward ? Job Work Inward [In product]) Tj
+/F1 8 Tf
+1 0 0 1 48 308.0 Tm
+(WF016 Returnable Challan ? Partial Return ? Reconciliation [In product]) Tj
+/F1 8 Tf
+1 0 0 1 48 298.0 Tm
+(WF017 Manufacturing Completion ? Final QC [In product]) Tj
+/F1 8 Tf
+1 0 0 1 48 288.0 Tm
+(WF018 Final QC Approval ? Dispatch [In product]) Tj
+/F1 8 Tf
+1 0 0 1 48 278.0 Tm
+(WF019 Dispatch ? Invoice Draft [In product]) Tj
+/F1 8 Tf
+1 0 0 1 48 268.0 Tm
+(WF020 Service Ticket ? Service Work Order [In product]) Tj
+/F1 8 Tf
+1 0 0 1 48 258.0 Tm
+(WF021 Service Work Order ? Job Card [Live]) Tj
+/F1 8 Tf
+1 0 0 1 48 248.0 Tm
+(WF022 Completed Job Card ? Service Report [In product]) Tj
+/F1 8 Tf
+1 0 0 1 48 238.0 Tm
+(WF023 Approved Service Report ? Invoice Draft [In product]) Tj
+/F1 8 Tf
+1 0 0 1 48 228.0 Tm
+(WF024 Rental Quotation ? Rental Contract [In product]) Tj
+/F1 8 Tf
+1 0 0 1 48 218.0 Tm
+(WF025 Rental Contract ? Equipment Reservation [In product]) Tj
+/F1 13 Tf
+1 0 0 1 48 191.0 Tm
+(7. SAFETY & GOVERNANCE) Tj
+/F1 9 Tf
+1 0 0 1 48 180.0 Tm
+(AI and automation are assistive. Approvals remain human for sensitive actions.) Tj
+/F1 9 Tf
+1 0 0 1 48 169.0 Tm
+(Assist responses show confidence and source references. Simulated predictions are labeled) Tj
+/F1 9 Tf
+1 0 0 1 48 158.0 Tm
+(in the UI.) Tj
+/F1 9 Tf
+1 0 0 1 48 147.0 Tm
+(The system never invents GST, stock quantities, or money amounts, and never auto-approves) Tj
+/F1 9 Tf
+1 0 0 1 48 136.0 Tm
+(finance.) Tj
+/F1 8 Tf
+1 0 0 1 48 109.0 Tm
+(Source: docs/*_REGISTRY.md ∑ FEATURE_MODULE_MAPPING.md ∑ IMPLEMENTATION_STATUS.md) Tj
+/F1 8 Tf
+1 0 0 1 48 98.0 Tm
+(Sumesh Petroleum Pvt. Ltd. ? internal capability document) Tj
+ET
+BT
+/F1 7 Tf
+1 0 0 1 48 24 Tm
+(Sumesh Petroleum ERP ? Smart / Automation / AI catalogue) Tj
+1 0 0 1 507 24 Tm
+(Page 6) Tj
+ET
+endstream
+endobj
+13 0 obj
+<< /Type /Page /Parent 14 0 R /MediaBox [0 0 595 842] /Contents 12 0 R /Resources << /Font << /F1 1 0 R >> >> >>
+endobj
+14 0 obj
+<< /Type /Pages /Kids [3 0 R 5 0 R 7 0 R 9 0 R 11 0 R 13 0 R] /Count 6 >>
+endobj
+15 0 obj
+<< /Type /Catalog /Pages 14 0 R >>
+endobj
+xref
+0 16
+0000000000 65535 f 
+0000000015 00000 n 
+0000000085 00000 n 
+0000001443 00000 n 
+0000001570 00000 n 
+0000006646 00000 n 
+0000006773 00000 n 
+0000007536 00000 n 
+0000007663 00000 n 
+0000011144 00000 n 
+0000011271 00000 n 
+0000014001 00000 n 
+0000014130 00000 n 
+0000019409 00000 n 
+0000019538 00000 n 
+0000019628 00000 n 
+trailer
+<< /Size 16 /Root 15 0 R >>
+startxref
+19679
+%%EOF

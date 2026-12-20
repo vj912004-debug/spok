@@ -1,0 +1,12 @@
+---
+description: Security and testing expectations
+globs: apps/**/*.{ts,tsx}
+alwaysApply: false
+---
+
+# Security and testing
+
+- Frontend permission checks are UX only; Nest guards are authoritative.
+- After conversion/workflow changes, extend `scripts/smoke-erp.py`.
+- Do not mark registry items `existing_verified` without UI + API evidence.
+- Dev login: `admin@sumeshpetroleum.com` / `Admin@123`.

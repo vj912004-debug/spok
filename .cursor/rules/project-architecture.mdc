@@ -1,0 +1,16 @@
+---
+description: Sumesh Petroleum ERP architecture — preserve live Nest/Next stack
+alwaysApply: true
+---
+
+# Project architecture
+
+Monorepo: `apps/web` (Next.js App Router), `apps/api` (NestJS), `packages/database` (Prisma/Postgres).
+
+- **Do not rebuild** working modules or invent a parallel IndexedDB/mock ERP.
+- Prefer **live Nest endpoints** over decorative mock backends.
+- Preserve the 123-module catalog and permissions model.
+- Track all 350 smart brief IDs in `docs/*_REGISTRY.md` and `docs/FEATURE_MODULE_MAPPING.md`.
+- AI assists only: never invent GST, stock, or money; never bypass approvals.
+- Label simulated AI predictions clearly in UI.
+- Avoid global `svg { height: auto }` (breaks Lucide).

@@ -1,0 +1,12 @@
+---
+description: Smart UX features (search, drafts, tables, conversions)
+globs: apps/web/**/*
+---
+
+# Smart features
+
+- Reuse `CommandPalette`, `QuickCreate`, `useFormDraft`, `DataTable`, `MasterSelect`.
+- Do not invent parallel IndexedDB stores for ERP data — use Nest APIs.
+- Drafts persist via `/workspace/drafts` only (never treat drafts as posted).
+- One-click conversions must call live convert endpoints and preserve source refs.
+- Label simulated AI clearly; never invent GST, stock, or money in UI.
