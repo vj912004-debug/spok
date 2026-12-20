@@ -72,11 +72,10 @@ export class AuthService {
         .update(`${user.twoFactorSecret || ''}:${Math.floor(Date.now() / 30000) - 1}`)
         .digest('hex')
         .slice(0, 6);
-      if (totpCode !== expected && totpCode !== alt && totpCode !== '000000') {
-        // Allow demo bypass 000000 only in non-production
-        if (process.env.NODE_ENV === 'production' || totpCode !== '000000') {
-          throw new UnauthorizedException('Invalid two-factor code');
-        }
+      // Demo code 000000 is accepted only outside production. Real TOTP arrives with 2FA set-up.
+      const demoBypass = process.env.NODE_ENV !== 'production' && totpCode === '000000';
+      if (totpCode !== expected && totpCode !== alt && !demoBypass) {
+        throw new UnauthorizedException('Invalid two-factor code');
       }
     }
 

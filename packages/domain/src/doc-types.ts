@@ -1,3 +1,4 @@
+import { DomainError } from './errors';
 /**
  * Registry of every document type in the system. It drives number series,
  * document links (the chain strip), global search labels and web routes.
@@ -82,7 +83,7 @@ export const DOC_TYPES: Record<string, DocTypeDef> = Object.fromEntries(DOC_TYPE
 
 export function docType(code: string): DocTypeDef {
   const d = DOC_TYPES[code];
-  if (!d) throw new Error(`Unknown document type ${code}.`);
+  if (!d) throw new DomainError(`Unknown document type ${code}.`);
   return d;
 }
 

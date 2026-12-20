@@ -97,3 +97,22 @@ describe('money', () => {
     expect(amountInWords('2214566.50')).toBe('Rupees Twenty Two Lakh Fourteen Thousand Five Hundred Sixty Six and Fifty Paise Only');
   });
 });
+
+import { DOC_FORMS, validateDocFields } from '../src/doc-forms';
+import { stateCodeOf } from '../src/gstin';
+describe('document forms', () => {
+  it('every registered document type has a form, and vice versa', () => {
+    for (const d of DOC_TYPE_LIST) expect(DOC_FORMS[d.code], d.code).toBeDefined();
+    for (const k of Object.keys(DOC_FORMS)) expect(DOC_TYPE_LIST.some((d) => d.code === k), k).toBe(true);
+  });
+  it('validates required fields and options', () => {
+    const e = validateDocFields('TI', { kind: 'BAD' });
+    expect(e.kind).toMatch(/invalid/);
+    expect(validateDocFields('FAT', { machineId: 'm', vacuumMbar: '0.5', flowLph: 'x', outletBdvKv: '70', outletPpm: '3' }).flowLph).toMatch(/number/);
+  });
+  it('state codes', () => {
+    expect(stateCodeOf('Gujarat')).toBe('24');
+    expect(stateCodeOf('27')).toBe('27');
+    expect(stateCodeOf('Atlantis')).toBeNull();
+  });
+});

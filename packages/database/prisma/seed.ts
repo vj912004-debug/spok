@@ -49,6 +49,21 @@ const MODULES = [
   'lab',
   'tenders',
   'export',
+  // v2 document-engine modules (see packages/domain/src/doc-types.ts)
+  'masters',
+  'machines',
+  'settings',
+  'crm',
+  'sales',
+  'engineering',
+  'mrp',
+  'stores',
+  'qc',
+  'bills',
+  'billing',
+  'costing',
+  'statutory',
+  'ai',
 ] as const;
 
 const ACTIONS: PermissionAction[] = [
@@ -184,6 +199,35 @@ async function main() {
   await grantModules('SALES_MANAGER', ['tenders', 'export']);
   await grantModules('SALES_EXECUTIVE', ['tenders']);
   await grantModules('HR_MANAGER', ['dashboard', 'hr', 'users', 'documents', 'reports']);
+
+  // v2 module grants (document engine). Masters are readable by every staff role.
+  const V2: Record<string, string[]> = {
+    SALES_MANAGER: ['crm', 'sales', 'billing', 'machines', 'masters', 'ai'],
+    SALES_EXECUTIVE: ['crm', 'sales', 'machines', 'ai'],
+    PURCHASE_MANAGER: ['purchase', 'mrp', 'stores', 'bills', 'masters', 'machines', 'ai'],
+    PURCHASE_EXECUTIVE: ['purchase', 'mrp', 'stores', 'ai'],
+    PRODUCTION_MANAGER: ['engineering', 'mrp', 'production', 'qc', 'stores', 'dispatch', 'machines', 'costing', 'ai'],
+    PRODUCTION_SUPERVISOR: ['production', 'qc', 'stores', 'machines'],
+    STORE_MANAGER: ['stores', 'mrp', 'dispatch', 'machines', 'ai'],
+    QUALITY_CONTROL: ['qc', 'machines'],
+    RENTAL_MANAGER: ['rental', 'billing', 'dispatch', 'machines', 'ai'],
+    SERVICE_MANAGER: ['service', 'billing', 'machines', 'stores', 'ai'],
+    SERVICE_ENGINEER: ['service', 'machines'],
+    ACCOUNTS_MANAGER: ['finance', 'billing', 'bills', 'statutory', 'costing', 'masters', 'machines', 'ai'],
+    HR_MANAGER: ['hr'],
+  };
+  for (const [roleCode, mods] of Object.entries(V2)) {
+    const role = await byCode(roleCode);
+    let codes = allPermissions.filter((p) => mods.includes(p.module)).map((p) => p.code);
+    if (roleCode.endsWith('_EXECUTIVE') || roleCode === 'SERVICE_ENGINEER' || roleCode === 'PRODUCTION_SUPERVISOR') {
+      codes = codes.filter((c) => !c.endsWith(':approve') && !c.endsWith(':delete'));
+    }
+    await grant(role.id, codes);
+  }
+  for (const roleCode of ROLES.map((r) => r.code).filter((c) => !['SUPER_ADMIN', 'DIRECTOR', 'ADMIN'].includes(c))) {
+    const role = await byCode(roleCode);
+    await grant(role.id, ['customers:view', 'vendors:view', 'products:view', 'machines:view', 'inventory:view', 'masters:view']);
+  }
 
 
   const departments = [

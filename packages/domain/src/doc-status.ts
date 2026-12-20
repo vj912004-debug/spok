@@ -1,3 +1,4 @@
+import { DomainError } from './errors';
 /**
  * Common document status machine: Draft → Submitted → Approved → Closed, or Cancelled.
  * - submit: Draft → Submitted when an approval rule applies, otherwise straight to Approved.
@@ -35,7 +36,7 @@ export function canDo(status: string, action: DocAction): boolean {
 export function nextStatus(status: string, action: DocAction, needsApproval = false): DocStatus {
   if (!canDo(status, action)) {
     const label = STATUS_LABEL[status as DocStatus]?.toLowerCase() ?? status;
-    throw new Error(`A document that is ${label} cannot be ${PAST[action]}.`);
+    throw new DomainError(`A document that is ${label} cannot be ${PAST[action]}.`);
   }
   const to = TRANSITIONS[action].to;
   return to === 'AUTO' ? (needsApproval ? 'SUBMITTED' : 'APPROVED') : to;

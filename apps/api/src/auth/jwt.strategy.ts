@@ -4,6 +4,7 @@ import { PassportStrategy } from '@nestjs/passport';
 import { ExtractJwt, Strategy } from 'passport-jwt';
 import { PrismaService } from '../prisma/prisma.service.js';
 import type { AuthUser } from '../common/decorators/current-user.decorator.js';
+import { jwtSecret } from '../core/jwt-secret.js';
 
 type JwtPayload = {
   sub: string;
@@ -19,7 +20,7 @@ export class JwtStrategy extends PassportStrategy(Strategy) {
     super({
       jwtFromRequest: ExtractJwt.fromAuthHeaderAsBearerToken(),
       ignoreExpiration: false,
-      secretOrKey: config.get<string>('JWT_SECRET') || 'dev-secret',
+      secretOrKey: jwtSecret(config.get<string>('JWT_SECRET')),
     });
   }
 

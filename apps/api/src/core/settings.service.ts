@@ -1,0 +1,40 @@
+import { Injectable } from '@nestjs/common';
+import { PrismaService } from '../prisma/prisma.service.js';
+
+/** Configurable business rules with their defaults. Stored in CompanySetting (key → value). */
+export const SETTING_DEFAULTS = {
+  'stock.allowNegative': 'false',
+  /** WARN = submit goes to approval; BLOCK = submit refused */
+  'credit.mode': 'WARN',
+  /** 3-way match tolerance */
+  'match.qtyTolerancePct': '0',
+  'match.rateTolerancePct': '1',
+  'match.amountTolerance': '100',
+  /** days without reply before a quote follow-up task */
+  'crm.quoteFollowUpDays': '3',
+  'amc.renewalNoticeDays': '30',
+  'oil.bdvMinKv': '60',
+  'oil.ppmMax': '15',
+  'service.posRule': 'SITE',
+} as const;
+export type SettingKey = keyof typeof SETTING_DEFAULTS;
+
+@Injectable()
+export class SettingsService {
+  constructor(private readonly prisma: PrismaService) {}
+
+  async get(key: SettingKey): Promise<string> {
+    const row = await this.prisma.companySetting.findUnique({ where: { key } });
+    return row?.value ?? SETTING_DEFAULTS[key];
+  }
+  async bool(key: SettingKey) {
+    return (await this.get(key)).toLowerCase() === 'true';
+  }
+  async all() {
+    const rows = await this.prisma.companySetting.findMany({ where: { key: { in: Object.keys(SETTING_DEFAULTS) } } });
+    return Object.fromEntries(Object.entries(SETTING_DEFAULTS).map(([k, d]) => [k, rows.find((r) => r.key === k)?.value ?? d]));
+  }
+  async set(key: SettingKey, value: string) {
+    return this.prisma.companySetting.upsert({ where: { key }, update: { value }, create: { key, value, label: key } });
+  }
+}

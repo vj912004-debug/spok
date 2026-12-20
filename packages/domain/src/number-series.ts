@@ -1,3 +1,4 @@
+import { DomainError } from './errors';
 /**
  * Document numbers: one series per company (GSTIN) × document type × financial year.
  * Default pattern "{CO}/{PREFIX}/{FY}/{SEQ}" gives e.g. "SP/TI/26-27/0001".
@@ -15,7 +16,7 @@ export type DocNoParts = {
 
 export function formatDocNo(pattern: string, parts: DocNoParts): string {
   if (!Number.isInteger(parts.seq) || parts.seq < 1) {
-    throw new Error(`Sequence must be a positive whole number, got ${parts.seq}.`);
+    throw new DomainError(`Sequence must be a positive whole number, got ${parts.seq}.`);
   }
   const seq = String(parts.seq).padStart(parts.padding ?? 4, '0');
   const out = pattern

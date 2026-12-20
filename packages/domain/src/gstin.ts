@@ -1,3 +1,4 @@
+import { DomainError } from './errors';
 /** GST state codes (as used in GSTIN first two digits). */
 export const GST_STATES: Record<string, string> = {
   "01": "Jammu and Kashmir", "02": "Himachal Pradesh", "03": "Punjab", "04": "Chandigarh",
@@ -19,7 +20,7 @@ export function gstinCheckChar(first14: string): string {
   let sum = 0;
   for (let i = 0; i < 14; i++) {
     const v = CHARSET.indexOf(first14[i]!);
-    if (v < 0) throw new Error("Invalid character in GSTIN");
+    if (v < 0) throw new DomainError("Invalid character in GSTIN");
     const product = v * (i % 2 === 0 ? 1 : 2);
     sum += Math.floor(product / 36) + (product % 36);
   }
@@ -52,3 +53,13 @@ export function gstinMatchesState(gstin: string, stateCode: string): string | nu
 }
 
 export const PAN_RE = /^[A-Z]{5}[0-9]{4}[A-Z]$/;
+
+/** GST state code for a state name ("Gujarat" → "24"), or the input if it already is a code. */
+export function stateCodeOf(nameOrCode: string | null | undefined): string | null {
+  if (!nameOrCode) return null;
+  const v = nameOrCode.trim();
+  if (/^\d{2}$/.test(v) && GST_STATES[v]) return v;
+  const lower = v.toLowerCase();
+  const hit = Object.entries(GST_STATES).find(([, n]) => n.toLowerCase() === lower);
+  return hit ? hit[0] : null;
+}

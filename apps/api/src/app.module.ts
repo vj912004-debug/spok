@@ -4,6 +4,8 @@ import { PrismaModule } from './prisma/prisma.module.js';
 import { AuditModule } from './audit/audit.module.js';
 import { AuthModule } from './auth/auth.module.js';
 import { AiModule } from './ai/ai.module.js';
+import { CoreModule } from './core/core.module.js';
+import { MastersModule } from './masters/masters.module.js';
 
 @Module({
   imports: [
@@ -11,6 +13,8 @@ import { AiModule } from './ai/ai.module.js';
     PrismaModule,
     AuditModule,
     AuthModule,
+    CoreModule,
+    MastersModule,
     AiModule,
   ],
 })

@@ -331,6 +331,8 @@ model Customer {
   riskFlag          String? // NONE | WATCH | HIGH
   riskNotes         String?
 
+  docs Doc[]
+
   @@index([companyName])
   @@index([gstin])
   @@index([isActive])
@@ -351,6 +353,8 @@ model CustomerSite {
   createdAt    DateTime @default(now())
   updatedAt    DateTime @updatedAt
   customer     Customer @relation(fields: [customerId], references: [id], onDelete: Cascade)
+
+  docs Doc[]
 
   @@index([customerId])
 }
@@ -693,6 +697,10 @@ model Product {
   productionOrders       ProductionOrder[]
   equipment              Machine[]
 
+  docLines      DocLine[]
+  stockMoves    StockMove[]
+  stockBalances StockBalance[]
+
   @@index([name])
   @@index([categoryId])
   @@index([barcode])
@@ -778,6 +786,8 @@ model Vendor {
   ratings           VendorRating[]
   priceHistory      VendorPriceHistory[]
   supplierBills     SupplierBill[]
+
+  docs Doc[]
 
   @@index([companyName])
   @@index([gstin])
@@ -1037,6 +1047,8 @@ model Warehouse {
   vanEngineerId      String?
   vanEngineer        User?              @relation("ServiceVanEngineer", fields: [vanEngineerId], references: [id], onDelete: SetNull)
   machines           Machine[]
+  stockMoves         StockMove[]
+  stockBalances      StockBalance[]
 }
 
 model InventoryItem {
@@ -1299,6 +1311,9 @@ model Machine {
   /// Store / rental yard / service van where the machine is now
   warehouseId String?
   warehouse   Warehouse? @relation(fields: [warehouseId], references: [id], onDelete: SetNull)
+
+  docs     Doc[]
+  docLines DocLine[]
 
   @@index([status])
   @@index([name])
@@ -1872,6 +1887,9 @@ model LedgerAccount {
   children     LedgerAccount[] @relation("AccountHierarchy")
   journalLines JournalLine[]
 
+  /// Fixed key for control accounts used by postings, e.g. DEBTORS, GST_OUTPUT_CGST
+  systemKey String? @unique
+
   @@index([accountType])
   @@index([parentId])
   @@index([isActive])
@@ -1893,6 +1911,13 @@ model JournalEntry {
   companyId String?
   company   Company? @relation(fields: [companyId], references: [id])
 
+  /// Source document of an automatic posting
+  docId        String?
+  docType      String?
+  docNo        String?
+  /// Reversal of a cancelled document's posting
+  reversalOfId String?
+
   @@index([voucherDate])
   @@index([status])
   @@index([companyId])
@@ -1908,8 +1933,16 @@ model JournalLine {
   journal     JournalEntry  @relation(fields: [journalId], references: [id], onDelete: Cascade)
   account     LedgerAccount @relation(fields: [accountId], references: [id])
 
+  /// CUSTOMER | VENDOR | EMPLOYEE, for party ledgers and ageing
+  partyType  String?
+  partyId    String?
+  /// MFG | RENTAL | SERVICE | ADMIN
+  costCentre String?
+  machineId  String?
+
   @@index([journalId])
   @@index([accountId])
+  @@index([partyType, partyId])
 }
 
 // ─────────────────────────────────────────────
@@ -3246,6 +3279,9 @@ model Company {
   commercialContracts   CommercialContract[]
   emdLedgers            EmdLedger[]
   vendorQuotations      VendorQuotation[]
+  docs                  Doc[]
+  stockMoves            StockMove[]
+  stockBalances         StockBalance[]
 }
 
 model FinancialYear {
@@ -3342,4 +3378,176 @@ model TermsTemplate {
   company Company? @relation(fields: [companyId], references: [id])
 
   @@index([docType])
+}
+
+// ─── v2 document engine: one header + item-grid table for every transaction ───
+
+/// Every transaction document (QTN, SO, PI, PO, GRN, JC, TI, RA, ST, …). Type-specific fields live in `data`.
+model Doc {
+  id              String    @id @default(cuid())
+  companyId       String
+  /// Code from the domain registry, e.g. "QTN", "TI"
+  docType         String
+  docNo           String
+  revision        Int       @default(0)
+  /// First document of a revision family (R0); null for R0 itself
+  revisionOfId    String?
+  docDate         DateTime  @db.Date
+  fyCode          String
+  /// DRAFT | SUBMITTED | APPROVED | CLOSED | CANCELLED
+  status          String    @default("DRAFT")
+  /// Type-specific stage, e.g. LOST (quotation), ON_RENT, RETURNED (agreement), PAID (invoice)
+  stage           String?
+  /// NONE | PARTIAL | FULL
+  convertState    String    @default("NONE")
+  /// Sub-type, e.g. invoice MACHINE | USED_MACHINE | SPARES | RENT | DAMAGE | SERVICE | AMC
+  kind            String?
+  customerId      String?
+  vendorId        String?
+  siteId          String?
+  machineId       String?
+  warehouseId     String?
+  toWarehouseId   String?
+  partyName       String?
+  partyGstin      String?
+  billingAddress  String?
+  shippingAddress String?
+  /// GST state code of the place of supply
+  placeOfSupply   String?
+  isInterState    Boolean   @default(false)
+  reverseCharge   Boolean   @default(false)
+  refNo           String?
+  refDate         DateTime? @db.Date
+  dueDate         DateTime? @db.Date
+  validUntil      DateTime? @db.Date
+  subject         String?
+  terms           String?
+  notes           String?
+  subtotal        Decimal   @default(0) @db.Decimal(14, 2)
+  discountTotal   Decimal   @default(0) @db.Decimal(14, 2)
+  taxableTotal    Decimal   @default(0) @db.Decimal(14, 2)
+  cgstTotal       Decimal   @default(0) @db.Decimal(14, 2)
+  sgstTotal       Decimal   @default(0) @db.Decimal(14, 2)
+  igstTotal       Decimal   @default(0) @db.Decimal(14, 2)
+  taxTotal        Decimal   @default(0) @db.Decimal(14, 2)
+  roundOff        Decimal   @default(0) @db.Decimal(14, 2)
+  grandTotal      Decimal   @default(0) @db.Decimal(14, 2)
+  /// Advance adjusted (TI) or allocated (receipt/payment)
+  adjustedTotal   Decimal   @default(0) @db.Decimal(14, 2)
+  /// Amount still to be received / paid
+  balanceDue      Decimal   @default(0) @db.Decimal(14, 2)
+  tdsAmount       Decimal   @default(0) @db.Decimal(14, 2)
+  data            Json?
+  irn             String?
+  irnAckNo        String?
+  irnAckDate      DateTime?
+  signedQr        String?
+  ewbNo           String?
+  ewbValidUpto    DateTime?
+  isAiDrafted     Boolean   @default(false)
+  cancelReason    String?
+  cancelledAt     DateTime?
+  cancelledById   String?
+  submittedAt     DateTime?
+  submittedById   String?
+  approvedAt      DateTime?
+  approvedById    String?
+  createdById     String?
+  updatedById     String?
+  createdAt       DateTime  @default(now())
+  updatedAt       DateTime  @updatedAt
+
+  company  Company       @relation(fields: [companyId], references: [id])
+  customer Customer?     @relation(fields: [customerId], references: [id])
+  vendor   Vendor?       @relation(fields: [vendorId], references: [id])
+  site     CustomerSite? @relation(fields: [siteId], references: [id])
+  machine  Machine?      @relation(fields: [machineId], references: [id])
+  lines    DocLine[]
+
+  @@unique([companyId, docType, docNo, revision])
+  @@index([companyId, docType, status])
+  @@index([companyId, docType, docDate])
+  @@index([customerId])
+  @@index([vendorId])
+  @@index([machineId])
+}
+
+model DocLine {
+  id           String  @id @default(cuid())
+  docId        String
+  lineNo       Int
+  itemId       String?
+  description  String
+  hsn          String?
+  uom          String?
+  qty          Decimal @default(0) @db.Decimal(14, 3)
+  rate         Decimal @default(0) @db.Decimal(14, 2)
+  discountPct  Decimal @default(0) @db.Decimal(6, 2)
+  taxRatePct   Decimal @default(0) @db.Decimal(5, 2)
+  taxable      Decimal @default(0) @db.Decimal(14, 2)
+  cgst         Decimal @default(0) @db.Decimal(14, 2)
+  sgst         Decimal @default(0) @db.Decimal(14, 2)
+  igst         Decimal @default(0) @db.Decimal(14, 2)
+  total        Decimal @default(0) @db.Decimal(14, 2)
+  /// Line of the parent document this line was converted from
+  sourceLineId String?
+  machineId    String?
+  warehouseId  String?
+  batchNo      String?
+  serialNo     String?
+  data         Json?
+
+  doc     Doc      @relation(fields: [docId], references: [id], onDelete: Cascade)
+  item    Product? @relation(fields: [itemId], references: [id])
+  machine Machine? @relation(fields: [machineId], references: [id])
+
+  @@index([docId])
+  @@index([sourceLineId])
+  @@index([itemId])
+}
+
+/// Stock ledger: one row per movement, written in the same transaction as the document.
+model StockMove {
+  id          String   @id @default(cuid())
+  companyId   String
+  itemId      String
+  warehouseId String
+  moveDate    DateTime @db.Date
+  docId       String?
+  docType     String?
+  docNo       String?
+  qtyIn       Decimal  @default(0) @db.Decimal(14, 3)
+  qtyOut      Decimal  @default(0) @db.Decimal(14, 3)
+  rate        Decimal  @default(0) @db.Decimal(14, 2)
+  value       Decimal  @default(0) @db.Decimal(14, 2)
+  batchNo     String?
+  serialNo    String?
+  balanceQty  Decimal  @default(0) @db.Decimal(14, 3)
+  createdAt   DateTime @default(now())
+
+  company   Company   @relation(fields: [companyId], references: [id])
+  item      Product   @relation(fields: [itemId], references: [id])
+  warehouse Warehouse @relation(fields: [warehouseId], references: [id])
+
+  @@index([companyId, itemId, warehouseId, moveDate])
+  @@index([docId])
+}
+
+/// Running stock per company × item × location (weighted average value).
+model StockBalance {
+  id          String   @id @default(cuid())
+  companyId   String
+  itemId      String
+  warehouseId String
+  qty         Decimal  @default(0) @db.Decimal(14, 3)
+  value       Decimal  @default(0) @db.Decimal(14, 2)
+  /// Reserved against sales orders / job cards
+  reservedQty Decimal  @default(0) @db.Decimal(14, 3)
+  updatedAt   DateTime @updatedAt
+
+  company   Company   @relation(fields: [companyId], references: [id])
+  item      Product   @relation(fields: [itemId], references: [id])
+  warehouse Warehouse @relation(fields: [warehouseId], references: [id])
+
+  @@unique([companyId, itemId, warehouseId])
 }

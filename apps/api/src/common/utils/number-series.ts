@@ -101,6 +101,8 @@ const DEFAULTS: Record<string, { prefix: string; yearPrefix: boolean }> = {
   RETURN_RECEIPT: { prefix: 'RR', yearPrefix: true },
   SUPPLIER_BILL: { prefix: 'SB', yearPrefix: true },
   PROFORMA: { prefix: 'PI', yearPrefix: true },
+  VENDOR: { prefix: 'VEN', yearPrefix: false },
+  WAREHOUSE: { prefix: 'WH', yearPrefix: false },
 };
 
 function fyLabel(d = new Date()) {
@@ -144,6 +146,8 @@ const CODE_UNIQUENESS: Partial<Record<string, { table: string; column: string }>
   AMC: { table: 'AmcContract', column: 'contractNo' },
   RENTAL_BOOKING: { table: 'RentalBooking', column: 'bookingNo' },
   ACTIVITY: { table: 'Activity', column: 'activityCode' },
+  VENDOR: { table: 'Vendor', column: 'vendorCode' },
+  WAREHOUSE: { table: 'Warehouse', column: 'code' },
 };
 
 function formatDocNo(prefix: string, yearPrefix: boolean, n: number, padLength: number) {
