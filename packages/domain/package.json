@@ -1,0 +1,15 @@
+{
+  "name": "@sumesh/domain",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Pure business rules (no database): money, GST, numbering, statuses, conversions",
+  "main": "./dist/index.js",
+  "types": "./dist/index.d.ts",
+  "scripts": {
+    "build": "tsc -p tsconfig.json",
+    "test": "../../apps/api/node_modules/.bin/vitest run --root ."
+  },
+  "dependencies": {
+    "decimal.js": "^10.6.0"
+  }
+}

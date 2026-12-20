@@ -1,0 +1,90 @@
+import Decimal from 'decimal.js';
+
+/**
+ * "Convert to…" map: which document can be made from which, following the
+ * brief's workflows (manufacturing, purchase, rental, service).
+ * Every unit of a source line flows down one path, so a quantity can never
+ * be converted twice.
+ */
+export type Conversion = { to: string; label: string };
+
+const C = (to: string, label: string): Conversion => ({ to, label });
+
+export const CONVERSIONS: Record<string, Conversion[]> = {
+  LEAD: [C('ENQ', 'Create enquiry')],
+  ENQ: [C('QTN', 'Create quotation'), C('RQ', 'Create rental quotation'), C('ST', 'Create service ticket')],
+  QTN: [C('CPO', 'Record customer PO'), C('SO', 'Convert to sales order'), C('PI', 'Convert to proforma')],
+  CPO: [C('SO', 'Convert to sales order')],
+  SO: [C('PI', 'Create proforma invoice'), C('OBOM', 'Create order BOM'), C('JC', 'Create job card'), C('PL', 'Create packing list'), C('TI', 'Create tax invoice')],
+  PI: [C('RCPT', 'Record advance receipt'), C('SO', 'Convert to sales order')],
+  OBOM: [C('IND', 'Raise indent for shortages')],
+  IND: [C('RFQ', 'Send RFQ'), C('PO', 'Create purchase order')],
+  RFQ: [C('PO', 'Create purchase order')],
+  PO: [C('GE', 'Record gate entry'), C('GRN', 'Receive goods (GRN)'), C('JWC', 'Send job-work challan')],
+  GE: [C('GRN', 'Receive goods (GRN)')],
+  GRN: [C('IQC', 'Incoming QC'), C('PB', 'Pass purchase bill')],
+  PB: [C('PDN', 'Raise debit note'), C('PAY', 'Pay vendor')],
+  JC: [C('MIS', 'Issue material'), C('RWK', 'Rework note'), C('FAT', 'FAT report')],
+  FAT: [C('TC', 'Generate test certificate')],
+  TC: [C('PL', 'Create packing list')],
+  PL: [C('DC', 'Create delivery challan')],
+  DC: [C('TI', 'Create tax invoice')],
+  TI: [C('ICR', 'Installation report'), C('RCPT', 'Record receipt'), C('CN', 'Raise credit note'), C('DN', 'Raise debit note')],
+  RQ: [C('RA', 'Create rental agreement')],
+  RA: [C('SD', 'Record security deposit'), C('RDC', 'Dispatch machine (returnable DC)')],
+  RDC: [C('TI', 'Create rent invoice'), C('RRC', 'Return challan')],
+  RRC: [C('RIN', 'Return inspection')],
+  RIN: [C('TI', 'Create damage invoice')],
+  ST: [C('SQ', 'Create service quotation'), C('SVR', 'Visit report')],
+  SQ: [C('SVR', 'Visit report')],
+  SVR: [C('OTR', 'Oil test report'), C('MIS', 'Issue spares'), C('TI', 'Create service invoice')],
+  AMC: [C('TI', 'Create AMC invoice')],
+};
+
+export const conversionsFor = (from: string): Conversion[] => CONVERSIONS[from] ?? [];
+export const canConvert = (from: string, to: string) => conversionsFor(from).some((c) => c.to === to);
+
+/** A source document can be converted only once it is approved (and not closed or cancelled). */
+export const CONVERTIBLE_STATUSES = ['APPROVED'];
+
+export type LineBalance = { lineId: string; qty: string; converted: string; remaining: string };
+
+/** Remaining per source line = qty − Σ qty of child lines in non-cancelled documents. */
+export function lineBalances(
+  sourceLines: { id: string; qty: Decimal.Value }[],
+  childLines: { sourceLineId: string | null; qty: Decimal.Value; docStatus: string }[],
+): LineBalance[] {
+  return sourceLines.map((l) => {
+    const converted = childLines
+      .filter((c) => c.sourceLineId === l.id && c.docStatus !== 'CANCELLED')
+      .reduce((s, c) => s.add(c.qty), new Decimal(0));
+    const qty = new Decimal(l.qty);
+    return {
+      lineId: l.id,
+      qty: qty.toFixed(3),
+      converted: converted.toFixed(3),
+      remaining: Decimal.max(0, qty.sub(converted)).toFixed(3),
+    };
+  });
+}
+
+/** Plain-language error, or null when the requested quantities fit. */
+export function validateConversion(balances: LineBalance[], requested: { lineId: string; qty: Decimal.Value }[]): string | null {
+  if (requested.length === 0) return 'Select at least one line with a quantity to convert.';
+  for (const r of requested) {
+    const b = balances.find((x) => x.lineId === r.lineId);
+    if (!b) return 'A selected line does not belong to this document.';
+    const q = new Decimal(r.qty);
+    if (q.lte(0)) return 'Quantity to convert must be more than zero.';
+    if (q.gt(b.remaining)) {
+      return `Only ${new Decimal(b.remaining).toString()} is left on a line but ${q.toString()} was asked for. A quantity cannot be converted twice.`;
+    }
+  }
+  return null;
+}
+
+export function conversionState(balances: LineBalance[]): 'NONE' | 'PARTIAL' | 'FULL' {
+  const left = balances.filter((b) => new Decimal(b.remaining).gt(0)).length;
+  if (left === 0) return 'FULL';
+  return balances.every((b) => new Decimal(b.converted).isZero()) ? 'NONE' : 'PARTIAL';
+}

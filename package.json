@@ -11,18 +11,25 @@
     "dev": "concurrently -n db,api,web -c blue,green,magenta \"npm run db:up\" \"npm run dev:api\" \"npm run dev:web\"",
     "dev:api": "npm run dev -w api",
     "dev:web": "npm run dev -w web",
-    "build": "npm run build -w @sumesh/database && npm run build -w api && npm run build -w web",
+    "build": "npm run build -w @sumesh/domain && npm run build -w @sumesh/database && npm run build -w api && npm run build -w web",
     "db:generate": "npm run generate -w @sumesh/database",
     "db:migrate": "npm run migrate -w @sumesh/database",
     "db:seed": "npm run seed -w @sumesh/database",
     "db:up": "npm run start:pg -w @sumesh/database",
     "db:studio": "npm run studio -w @sumesh/database",
-    "lint": "npm run lint -w api --if-present && npm run lint -w web --if-present"
+    "lint": "npm run lint -w api --if-present && npm run lint -w web --if-present",
+    "test": "npm test -w @sumesh/domain && npm test -w api"
   },
   "devDependencies": {
     "concurrently": "^9.2.1"
   },
   "engines": {
     "node": ">=20"
+  },
+  "optionalDependencies": {
+    "@rolldown/binding-linux-x64-gnu": "1.4.0",
+    "@rolldown/binding-darwin-arm64": "1.4.0",
+    "@rolldown/binding-darwin-x64": "1.4.0",
+    "@rolldown/binding-win32-x64-msvc": "1.4.0"
   }
 }
