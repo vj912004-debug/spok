@@ -19,7 +19,12 @@ export const MENU: MenuGroup[] = [
   ] },
   { key: 'masters', label: 'Masters', icon: 'database', items: [master('customers'), master('vendors'), master('items'), master('warehouses'), { label: 'Terms templates', href: '/settings/terms', perm: 'settings:view' }] },
   { key: 'machines', label: 'Machines', icon: 'cog', items: [master('machines'), { label: 'Find by serial / QR', href: '/machines/find', perm: 'machines:view' }] },
-  { key: 'sales', label: 'CRM & Sales', icon: 'handshake', items: docs('LEAD', 'ENQ', 'QTN', 'CPO', 'SO', 'PI', 'RCPT') },
+  { key: 'sales', label: 'CRM & Sales', icon: 'handshake', items: [
+    { label: 'Follow-ups due', href: '/crm/follow-ups', perm: 'crm:view' },
+    { label: 'Lead board', href: '/crm/leads/board', perm: 'crm:view' },
+    ...docs('LEAD', 'ENQ', 'QTN', 'CPO', 'SO', 'PI', 'RCPT'),
+    { label: 'Import leads (IndiaMART)', href: '/crm/leads/import', perm: 'crm:create' },
+  ] },
   { key: 'engineering', label: 'Engineering & MRP', icon: 'drafting', items: docs('OBOM', 'ECN', 'IND') },
   { key: 'purchase', label: 'Purchase', icon: 'cart', items: [...docs('RFQ', 'PO'), ...docs('PB', 'PDN')] },
   { key: 'stores', label: 'Stores', icon: 'warehouse', items: [...docs('GE', 'GRN', 'MIS', 'MRN', 'STR', 'GP', 'JWC'), { label: 'Stock balance', href: '/stores/stock', perm: 'stores:view' }] },

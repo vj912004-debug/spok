@@ -13,3 +13,4 @@ export * from './doc-forms';
 export * from './stock';
 export * from './master-forms';
 export * from './errors';
+export * from './sales';

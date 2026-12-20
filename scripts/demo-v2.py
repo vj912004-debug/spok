@@ -1,0 +1,58 @@
+#!/usr/bin/env python3
+"""Creates demo document chains through the API, one per business lane, so every screen has data.
+Usage: python3 scripts/demo-v2.py [http://127.0.0.1:4000/api]   (run after db:seed, API running)
+Each run adds a new set; safe on a dev database."""
+import json, sys, time, urllib.request, urllib.error
+
+BASE = sys.argv[1] if len(sys.argv) > 1 else 'http://127.0.0.1:4000/api'
+TOKEN = COMPANY = None
+TODAY = time.strftime('%Y-%m-%d')
+LATER = time.strftime('%Y-%m-%d', time.localtime(time.time() + 45 * 86400))
+
+def call(method, path, body=None):
+    h = {'Content-Type': 'application/json'}
+    if TOKEN: h['Authorization'] = f'Bearer {TOKEN}'
+    if COMPANY: h['x-company-id'] = COMPANY
+    req = urllib.request.Request(BASE + path, method=method, headers=h, data=json.dumps(body).encode() if body is not None else None)
+    try:
+        with urllib.request.urlopen(req) as r: return json.loads(r.read() or b'null')
+    except urllib.error.HTTPError as e:
+        raise SystemExit(f'{method} {path} -> {e.code}: {e.read()[:400]!r}')
+
+def first(kind, q):
+    hits = call('GET', f'/lookup/{kind}?q={urllib.parse.quote(q)}')
+    if not hits: raise SystemExit(f'No {kind} matching {q!r} — run npm run db:seed first')
+    return hits[0]
+
+def submit(t, d):
+    r = call('POST', f'/docs/{t}/{d["id"]}/submit', {})
+    if r['status'] == 'SUBMITTED': call('POST', f'/docs/{t}/{d["id"]}/approve', {})
+    return d
+
+def convert(t, d, target, fields=None, lines=None):
+    body = {'target': target, 'fields': fields or {}}
+    if lines: body['lines'] = lines
+    return call('POST', f'/docs/{t}/{d["id"]}/convert', body)
+
+import urllib.parse
+TOKEN = call('POST', '/auth/login', {'email': 'admin@sumeshpetroleum.com', 'password': 'Admin@123', 'totpCode': '000000'})['accessToken']
+COMPANY = call('GET', '/context')['company']['id']
+cust = first('customer', 'Gujarat')
+item = first('product', 'Transformer') if call('GET', '/lookup/product?q=Transformer') else first('product', '')
+
+print('Sales lane: lead → enquiry → quotation → SO → PI → advance → tax invoice → receipt')
+lead = call('POST', '/docs/LEAD', {'customerId': cust['id'], 'fields': {'source': 'INDIAMART', 'contactName': 'Purchase Manager', 'phone': '9825000001', 'requirement': '6000 LPH transformer oil filtration machine', 'expectedValue': '2200000'}})
+submit('LEAD', lead)
+enq = submit('ENQ', convert('LEAD', lead, 'ENQ', {'kind': 'NEW', 'requirement': '6000 LPH oil filtration machine for 100 MVA transformer', 'capacityLph': 6000}))
+qtn = convert('ENQ', enq, 'QTN', {'kind': 'NEW', 'subject': 'Supply of 6000 LPH oil filtration machine'})
+call('PUT', f'/docs/QTN/{qtn["id"]}', {'customerId': cust['id'], 'fields': {'kind': 'NEW', 'subject': 'Supply of 6000 LPH oil filtration machine', 'deliveryWeeks': 8, 'paymentTerms': '30% advance, balance before dispatch'},
+    'lines': [{'itemId': item['id'], 'description': item['label'], 'qty': '1', 'rate': '1850000', 'taxRatePct': '18'}]})
+submit('QTN', qtn)
+so = submit('SO', convert('QTN', qtn, 'SO', {'deliveryDate': LATER, 'customerPoNo': f'GPTL/PO/{int(time.time()) % 100000}', 'advancePct': 30}))
+pi = submit('PI', convert('SO', so, 'PI', {'advancePct': 30}))
+adv = submit('RCPT', convert('PI', pi, 'RCPT', {'amount': '654900', 'mode': 'NEFT', 'refNo': 'UTR-DEMO-ADV', 'isAdvance': True}))
+ti = submit('TI', convert('SO', so, 'TI', {'kind': 'MACHINE'}))
+t = call('GET', f'/docs/TI/{ti["id"]}')
+rc = submit('RCPT', convert('TI', ti, 'RCPT', {'amount': t['balanceDue'], 'mode': 'NEFT', 'refNo': 'UTR-DEMO-BAL'}))
+print(f'  {lead["docNo"]} → {enq["docNo"]} → {qtn["docNo"]} → {so["docNo"]} → {pi["docNo"]} → {adv["docNo"]} → {ti["docNo"]} (advance {t["adjustedTotal"]} adjusted) → {rc["docNo"]}')
+print('Done.')

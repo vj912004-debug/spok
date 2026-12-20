@@ -91,7 +91,7 @@ export class CoreController {
       this.prisma.machine.groupBy({ by: ['status'], _count: true }),
       this.prisma.doc.aggregate({ where: { companyId: c, docType: 'TI', status: { in: ['APPROVED', 'CLOSED'] }, docDate: { gte: fyStart } }, _sum: { taxableTotal: true } }),
       this.prisma.doc.aggregate({ where: { companyId: c, docType: 'TI', status: 'APPROVED' }, _sum: { balanceDue: true } }),
-      this.prisma.doc.aggregate({ where: { companyId: c, docType: 'QTN', status: 'APPROVED', convertState: 'NONE', stage: { not: 'REVISED' } }, _sum: { grandTotal: true }, _count: true }),
+      this.prisma.doc.aggregate({ where: { companyId: c, docType: 'QTN', status: 'APPROVED', convertState: 'NONE', OR: [{ stage: null }, { stage: { notIn: ['REVISED', 'LOST'] } }] }, _sum: { grandTotal: true }, _count: true }),
     ]);
     const visible = byType.filter((r) => canView(ctx.user.permissions, ctx.user.roleCode, r.docType));
     return {

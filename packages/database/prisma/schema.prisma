@@ -3463,6 +3463,8 @@ model Doc {
   site     CustomerSite? @relation(fields: [siteId], references: [id])
   machine  Machine?      @relation(fields: [machineId], references: [id])
   lines    DocLine[]
+  allocationsFrom DocAllocation[] @relation("AllocFrom")
+  allocationsTo   DocAllocation[] @relation("AllocTo")
 
   @@unique([companyId, docType, docNo, revision])
   @@index([companyId, docType, status])
@@ -3470,6 +3472,30 @@ model Doc {
   @@index([customerId])
   @@index([vendorId])
   @@index([machineId])
+}
+
+/// Money set from one document against another: an advance receipt against a PI/SO (ADVANCE),
+/// an advance used on a tax invoice (ADJUST), or a receipt settling an invoice (SETTLE).
+/// Never deleted: cancelling either side stamps reversedAt and restores the balances.
+model DocAllocation {
+  id          String    @id @default(cuid())
+  companyId   String
+  kind        String
+  fromDocId   String
+  fromType    String
+  toDocId     String
+  toType      String
+  amount      Decimal   @db.Decimal(14, 2)
+  reversedAt  DateTime?
+  createdById String?
+  createdAt   DateTime  @default(now())
+
+  fromDoc Doc @relation("AllocFrom", fields: [fromDocId], references: [id])
+  toDoc   Doc @relation("AllocTo", fields: [toDocId], references: [id])
+
+  @@index([fromDocId])
+  @@index([toDocId])
+  @@index([companyId, kind])
 }
 
 model DocLine {

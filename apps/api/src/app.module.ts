@@ -6,6 +6,7 @@ import { AuthModule } from './auth/auth.module.js';
 import { AiModule } from './ai/ai.module.js';
 import { CoreModule } from './core/core.module.js';
 import { MastersModule } from './masters/masters.module.js';
+import { SalesModule } from './modules/sales/sales.module.js';
 
 @Module({
   imports: [
@@ -15,6 +16,7 @@ import { MastersModule } from './masters/masters.module.js';
     AuthModule,
     CoreModule,
     MastersModule,
+    SalesModule,
     AiModule,
   ],
 })

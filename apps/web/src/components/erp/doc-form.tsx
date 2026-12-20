@@ -15,13 +15,14 @@ import { Picker, type LookupHit } from './picker';
 import { Attachments } from './attachments';
 import { Modal } from './modal';
 import { toast } from './toast';
+import { SalesExtras } from './sales-extras';
 
 export type Line = {
   key: string; id?: string; itemId: string | null; itemLabel?: string | null; description: string; hsn: string; uom: string;
   qty: string; rate: string; discountPct: string; taxRatePct: string; machineId: string | null; machineLabel?: string | null;
   warehouseId: string | null; serialNo: string; batchNo: string; sourceLineId?: string | null; data: Record<string, unknown>;
 };
-type Loaded = Record<string, unknown> & {
+export type Loaded = Record<string, unknown> & {
   id: string; docType: string; docNo: string; docNoFull: string; docDate: string; status: string; stage: string | null; revision: number;
   customerId: string | null; vendorId: string | null; partyName: string | null; partyGstin: string | null; placeOfSupply: string | null; isInterState: boolean;
   customer?: { companyName: string; creditLimit: string } | null; vendor?: { companyName: string } | null; site?: { name: string } | null; machine?: { serialNumber: string | null } | null;
@@ -29,6 +30,8 @@ type Loaded = Record<string, unknown> & {
   chain: { nodes: { type: string; label: string; id: string; no: string; status: string; href: string; current: boolean }[] };
   approvals: { id: string; decision: string; reason: string | null; createdAt: string; approverId: string | null }[];
   balances: { lineId: string; qty: string; converted: string; remaining: string }[];
+  balancesByLane?: Record<string, { lineId: string; qty: string; converted: string; remaining: string }[]>;
+  lanes?: Record<string, string>;
   actions: string[]; conversions: { to: string; label: string }[];
   subtotal: string; discountTotal: string; taxableTotal: string; cgstTotal: string; sgstTotal: string; igstTotal: string; roundOff: string; grandTotal: string;
   adjustedTotal: string; balanceDue: string; cancelReason: string | null; irn: string | null; isAiDrafted: boolean;
@@ -41,7 +44,7 @@ const s = (v: unknown) => (v === null || v === undefined ? '' : String(v));
 
 function fromLoaded(d: Loaded): { header: Header; lines: Line[] } {
   return {
-    header: { docDate: s(d.docDate).slice(0, 10), customerId: d.customerId, vendorId: d.vendorId, partyLabel: d.customer?.companyName ?? d.vendor?.companyName ?? d.partyName ?? '', partyState: d.placeOfSupply, fields: { ...d.fields } },
+    header: { docDate: s(d.docDate).slice(0, 10), customerId: d.customerId, vendorId: d.vendorId, partyLabel: d.customer?.companyName ?? d.vendor?.companyName ?? (d.customerId || d.vendorId ? d.partyName ?? '' : ''), partyState: d.placeOfSupply, fields: { ...d.fields } },
     lines: d.lines.map((l) => ({
       key: String(l.id), id: String(l.id), itemId: (l.itemId as string) ?? null, itemLabel: l.item?.name ?? null, description: s(l.description), hsn: s(l.hsn), uom: s(l.uom),
       qty: s(l.qty), rate: s(l.rate), discountPct: s(l.discountPct), taxRatePct: s(l.taxRatePct), machineId: (l.machineId as string) ?? null, machineLabel: l.machine?.serialNumber ?? null,
@@ -257,6 +260,8 @@ export function DocForm({ type, id }: { type: string; id: string | null }) {
           </div>
         ) : null}
 
+        {doc ? <SalesExtras doc={doc} reload={load} /> : null}
+
         {doc ? (
           <div className="grid gap-3 lg:grid-cols-2">
             <Attachments entityType={`Doc:${type}`} entityId={doc.id} canEdit={can(`${def.module}:edit`)} />
@@ -431,7 +436,10 @@ function ReasonModal({ title, note, onClose, onOk }: { title: string; note: stri
 function ConvertModal({ doc, onClose }: { doc: Loaded; onClose: () => void }) {
   const router = useRouter();
   const [target, setTarget] = useState(doc.conversions[0]!.to);
-  const [qty, setQty] = useState<Record<string, string>>(() => Object.fromEntries(doc.balances.map((b) => [b.lineId, b.remaining])));
+  const laneBal = (t: string) => doc.balancesByLane?.[doc.lanes?.[t] ?? 'MAIN'] ?? doc.balances;
+  const balances = laneBal(target);
+  const [qty, setQty] = useState<Record<string, string>>(() => Object.fromEntries(laneBal(doc.conversions[0]!.to).map((b) => [b.lineId, b.remaining])));
+  const needsCustomer = doc.docType === 'LEAD' && !doc.customerId && DOC_FORMS[target]?.party === 'customer';
   const [fields, setFields] = useState<Record<string, unknown>>({});
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
@@ -443,7 +451,7 @@ function ConvertModal({ doc, onClose }: { doc: Loaded; onClose: () => void }) {
   const go = async () => {
     setBusy(true); setError('');
     try {
-      const lines = tForm.lines && doc.balances.length ? doc.balances.filter((b) => Number(qty[b.lineId] || 0) > 0).map((b) => ({ lineId: b.lineId, qty: qty[b.lineId] || '0' })) : undefined;
+      const lines = tForm.lines && balances.length ? balances.filter((b) => Number(qty[b.lineId] || 0) > 0).map((b) => ({ lineId: b.lineId, qty: qty[b.lineId] || '0' })) : undefined;
       const r = await api<{ id: string; docNo: string }>(`/docs/${doc.docType}/${doc.id}/convert`, { method: 'POST', body: JSON.stringify({ target, fields, lines }) });
       toast.ok(`${DOC_TYPES[target]!.label} ${r.docNo} created as draft`);
       router.push(`${DOC_TYPES[target]!.route}/${r.id}`);
@@ -455,7 +463,7 @@ function ConvertModal({ doc, onClose }: { doc: Loaded; onClose: () => void }) {
       <div className="space-y-3">
         <div className="flex flex-wrap gap-1.5">
           {doc.conversions.map((c) => (
-            <button key={c.to} type="button" onClick={() => { setTarget(c.to); setFields({}); }} className={`rounded border px-3 py-1.5 text-xs font-medium ${target === c.to ? 'border-[var(--navy)] bg-[var(--navy)] text-white' : 'border-[var(--border)] hover:bg-[var(--surface-muted)]'}`}>{c.label}</button>
+            <button key={c.to} type="button" onClick={() => { setTarget(c.to); setFields({}); setQty(Object.fromEntries(laneBal(c.to).map((b) => [b.lineId, b.remaining]))); }} className={`rounded border px-3 py-1.5 text-xs font-medium ${target === c.to ? 'border-[var(--navy)] bg-[var(--navy)] text-white' : 'border-[var(--border)] hover:bg-[var(--surface-muted)]'}`}>{c.label}</button>
           ))}
         </div>
         {missing.length ? (
@@ -463,11 +471,16 @@ function ConvertModal({ doc, onClose }: { doc: Loaded; onClose: () => void }) {
             {missing.map((f) => <HeaderField key={f.key} f={{ ...f, span: 1 }} value={fields[f.key]} disabled={false} customerId={doc.customerId} doc={null} onChange={(v) => setFields({ ...fields, [f.key]: v })} />)}
           </div>
         ) : null}
-        {tForm.lines && doc.balances.length ? (
+        {needsCustomer ? (
+          <Field label="Customer for this lead" required help="The lead has no customer yet. Pick one, or use “Create customer” on the lead.">
+            <Picker kind="customer" value={(fields.customerId as string) ?? null} onChange={(v) => setFields({ ...fields, customerId: v })} />
+          </Field>
+        ) : null}
+        {tForm.lines && balances.length ? (
           <table className="w-full text-xs">
             <thead className="text-left text-[10px] uppercase text-[var(--ink-muted)]"><tr><th className="py-1">Line</th><th className="text-right">Ordered</th><th className="text-right">Done</th><th className="text-right">Take now</th></tr></thead>
             <tbody>
-              {doc.balances.map((b, i) => {
+              {balances.map((b, i) => {
                 const l = doc.lines.find((x) => x.id === b.lineId);
                 return (
                   <tr key={b.lineId} className="border-t border-[var(--border)]">

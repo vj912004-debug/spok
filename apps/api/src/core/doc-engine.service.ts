@@ -2,7 +2,7 @@ import { ForbiddenException, Injectable } from '@nestjs/common';
 import { Prisma, type Doc, type DocLine } from '@prisma/client';
 import {
   CONVERTIBLE_STATUSES, DOC_FORMS, DOC_TYPES, canConvert, computeTotals, conversionState, conversionsFor, dec,
-  docForm, docHref, fyCode, lineBalances, money2, nextStatus, stateCodeOf, validateCancelReason, validateConversion,
+  docForm, docHref, fyCode, laneOf, lanesFor, lineBalances, MAIN_LANE, money2, nextStatus, stateCodeOf, validateCancelReason, validateConversion,
   validateDocFields, type DocAction, type DocFormDef,
 } from '@sumesh/domain';
 import { PrismaService } from '../prisma/prisma.service.js';
@@ -131,11 +131,18 @@ export class DocEngineService {
       },
     });
     if (!doc) throw notFound(DOC_TYPES[type]?.label ?? 'Document');
-    const [chain, approvals, balances] = await Promise.all([
+    const [chain, approvals, byLane] = await Promise.all([
       this.links.chain(type, id),
       this.prisma.approvalDecision.findMany({ where: { documentType: type, documentId: id }, orderBy: { createdAt: 'desc' } }),
-      this.balances(this.prisma, doc),
+      this.balancesByLane(this.prisma, doc),
     ]);
+    const mainHasLines = conversionsFor(type).some((c) => laneOf(type, c.to) === MAIN_LANE && DOC_FORMS[c.to]?.lines);
+    const balances = mainHasLines ? byLane[MAIN_LANE] ?? [] : [];
+    const laneOpen = (to: string) => {
+      const lane = laneOf(type, to);
+      if (lane === MAIN_LANE) return doc.convertState !== 'FULL';
+      return !byLane[lane]?.length || byLane[lane]!.some((b) => dec(b.remaining).gt(0));
+    };
     return {
       ...doc,
       docNoFull: doc.revision ? `${doc.docNo}-R${doc.revision}` : doc.docNo,
@@ -143,9 +150,11 @@ export class DocEngineService {
       chain,
       approvals,
       balances,
+      balancesByLane: byLane,
+      lanes: Object.fromEntries(conversionsFor(type).map((c) => [c.to, laneOf(type, c.to)])),
       actions: this.actionsFor(ctx, doc),
-      conversions: CONVERTIBLE_STATUSES.includes(doc.status) && doc.convertState !== 'FULL' && this.can(ctx, type, 'view')
-        ? conversionsFor(type).filter((c) => DOC_FORMS[c.to] && this.can(ctx, c.to, 'create'))
+      conversions: CONVERTIBLE_STATUSES.includes(doc.status) && doc.stage !== 'LOST' && this.can(ctx, type, 'view')
+        ? conversionsFor(type).filter((c) => DOC_FORMS[c.to] && this.can(ctx, c.to, 'create') && laneOpen(c.to))
         : [],
     };
   }
@@ -189,11 +198,14 @@ export class DocEngineService {
     if (q.vendorId) where.vendorId = q.vendorId;
     if (q.machineId) where.OR = [{ machineId: q.machineId }, { lines: { some: { machineId: q.machineId } } }];
     if (q.from || q.to) where.docDate = { ...(q.from ? { gte: isoDay(q.from) } : {}), ...(q.to ? { lte: isoDay(q.to) } : {}) };
+    const and: Prisma.DocWhereInput[] = [];
     if (q.search) {
       const ci = { contains: q.search, mode: 'insensitive' as const };
-      where.AND = [{ OR: [{ docNo: ci }, { partyName: ci }, { refNo: ci }, { subject: ci }, { machine: { serialNumber: ci } }] }];
+      and.push({ OR: [{ docNo: ci }, { partyName: ci }, { refNo: ci }, { subject: ci }, { machine: { serialNumber: ci } }] });
     }
-    if (q.latestOnly !== false) where.NOT = { stage: 'REVISED' };
+    // NULL-safe: a plain NOT { stage: 'REVISED' } would also hide every document without a stage
+    if (q.latestOnly !== false) and.push({ OR: [{ stage: null }, { stage: { not: 'REVISED' } }] });
+    if (and.length) where.AND = and;
     const page = Math.max(1, Number(q.page) || 1);
     const pageSize = Math.min(200, Math.max(1, Number(q.pageSize) || 50));
     const [field, dir] = (q.sort ?? 'docDate:desc').split(':');
@@ -217,16 +229,22 @@ export class DocEngineService {
   }
 
   /** Remaining quantity on each line (for convert). */
-  async balances(tx: Tx | PrismaService, doc: DocWithLines) {
-    if (!doc.lines.length) return [];
+  async balances(tx: Tx | PrismaService, doc: DocWithLines, target?: string) {
+    return (await this.balancesByLane(tx, doc))[target ? laneOf(doc.docType, target) : MAIN_LANE] ?? [];
+  }
+
+  /** Remaining quantity per lane (MAIN plus side lanes such as a proforma or job card). */
+  async balancesByLane(tx: Tx | PrismaService, doc: DocWithLines): Promise<Record<string, ReturnType<typeof lineBalances>>> {
+    if (!doc.lines.length) return {};
     const children = await tx.docLine.findMany({
       where: { sourceLineId: { in: doc.lines.map((l) => l.id) } },
-      select: { sourceLineId: true, qty: true, doc: { select: { status: true } } },
+      select: { sourceLineId: true, qty: true, doc: { select: { status: true, docType: true } } },
     });
-    return lineBalances(
-      doc.lines.map((l) => ({ id: l.id, qty: l.qty.toString() })),
-      children.map((c) => ({ sourceLineId: c.sourceLineId, qty: c.qty.toString(), docStatus: c.doc.status })),
-    );
+    const src = doc.lines.map((l) => ({ id: l.id, qty: l.qty.toString() }));
+    const kids = children.map((c) => ({ sourceLineId: c.sourceLineId, qty: c.qty.toString(), docStatus: c.doc.status, docType: c.doc.docType }));
+    const out: Record<string, ReturnType<typeof lineBalances>> = {};
+    for (const lane of new Set([MAIN_LANE, ...lanesFor(doc.docType)])) out[lane] = lineBalances(src, kids, { from: doc.docType, lane });
+    return out;
   }
 
   // ── saving ──────────────────────────────────────────────────────────────
@@ -599,7 +617,7 @@ export class DocEngineService {
         lines: [],
       };
       if (tForm.lines && src.lines.length) {
-        const bal = await this.balances(tx, src);
+        const bal = await this.balances(tx, src, target);
         const asked = body.lines?.length
           ? body.lines
           : bal.filter((b) => dec(b.remaining).gt(0)).map((b) => ({ lineId: b.lineId, qty: b.remaining }));

@@ -85,6 +85,7 @@ export const DOC_FORMS: Record<string, DocFormDef> = {
       { key: 'expectedValue', label: 'Expected value', kind: 'money' },
       { key: 'assignedToId', label: 'Assigned to', kind: 'user' },
       { key: 'nextFollowUp', label: 'Next follow-up', kind: 'date' },
+      { key: 'sourceRef', label: 'Portal enquiry ID', kind: 'text', help: 'IndiaMART / TradeIndia query ID, used to skip repeats on import' },
       NOTES,
     ],
   },

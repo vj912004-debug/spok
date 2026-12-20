@@ -42,6 +42,28 @@ export const CONVERSIONS: Record<string, Conversion[]> = {
 };
 
 export const conversionsFor = (from: string): Conversion[] => CONVERSIONS[from] ?? [];
+
+/**
+ * Lanes. By default all targets of a source share ONE balance (the MAIN lane), so a
+ * quantity flows down one path only (SO → packing list → challan → invoice, or SO →
+ * invoice, never both). Side lanes have their own balance: a proforma, an order BOM or
+ * a job card can each cover the whole order without using up what is left to deliver.
+ */
+export const SIDE_LANES: Record<string, string[]> = {
+  QTN: ['PI'],
+  SO: ['PI', 'OBOM', 'JC'],
+  PO: ['GE'],
+  GRN: ['IQC'],
+  JC: ['MIS', 'RWK'],
+  TI: ['ICR', 'CN', 'DN'],
+  RDC: ['TI'],
+  SVR: ['OTR', 'MIS'],
+  AMC: ['TI'],
+};
+export const MAIN_LANE = 'MAIN';
+export const laneOf = (from: string, to: string): string => (SIDE_LANES[from]?.includes(to) ? to : MAIN_LANE);
+/** Lanes a source has: MAIN (if any target is in it) plus each side lane. */
+export const lanesFor = (from: string): string[] => [...new Set(conversionsFor(from).map((c) => laneOf(from, c.to)))];
 export const canConvert = (from: string, to: string) => conversionsFor(from).some((c) => c.to === to);
 
 /** A source document can be converted only once it is approved (and not closed or cancelled). */
@@ -52,11 +74,13 @@ export type LineBalance = { lineId: string; qty: string; converted: string; rema
 /** Remaining per source line = qty − Σ qty of child lines in non-cancelled documents. */
 export function lineBalances(
   sourceLines: { id: string; qty: Decimal.Value }[],
-  childLines: { sourceLineId: string | null; qty: Decimal.Value; docStatus: string }[],
+  childLines: { sourceLineId: string | null; qty: Decimal.Value; docStatus: string; docType?: string }[],
+  lane?: { from: string; lane: string },
 ): LineBalance[] {
+  const inLane = (c: { docType?: string }) => !lane || !c.docType || laneOf(lane.from, c.docType) === lane.lane;
   return sourceLines.map((l) => {
     const converted = childLines
-      .filter((c) => c.sourceLineId === l.id && c.docStatus !== 'CANCELLED')
+      .filter((c) => c.sourceLineId === l.id && c.docStatus !== 'CANCELLED' && inLane(c))
       .reduce((s, c) => s.add(c.qty), new Decimal(0));
     const qty = new Decimal(l.qty);
     return {
