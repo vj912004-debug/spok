@@ -1,0 +1,263 @@
+import { Injectable, Logger, OnModuleDestroy, OnModuleInit } from '@nestjs/common';
+import { Prisma } from '@prisma/client';
+import {
+  DOC_TYPES, addDays, buildAlerts, dec, docMessage, emailList, finalPrintAllowed, formatDate, money2, todayIst, visibleAlerts, waNumber,
+  type Alert, type AlertInputs,
+} from '@sumesh/domain';
+import { PrismaService } from '../../prisma/prisma.service.js';
+import { AuditService } from '../../audit/audit.service.js';
+import { DocEngineService } from '../../core/doc-engine.service.js';
+import { DocPdfService } from '../../core/doc-pdf.service.js';
+import { BusinessError, notFound } from '../../core/business-error.js';
+import { type Ctx } from '../../core/company-context.js';
+import { FinanceService } from '../finance/finance.service.js';
+import { PurchaseService } from '../purchase/purchase.service.js';
+import { RentalService } from '../rental/rental.service.js';
+import { SalesService } from '../sales/sales.service.js';
+import { ServiceService } from '../service/service.service.js';
+import { MessagingGateway } from './messaging.gateway.js';
+
+const iso = (d: Date | null | undefined) => (d ? d.toISOString().slice(0, 10) : null);
+const d0 = (s: string) => new Date(`${s}T00:00:00Z`);
+const LIVE = ['APPROVED', 'CLOSED'];
+const safe = async <T>(f: () => Promise<T>, fallback: T): Promise<T> => { try { return await f(); } catch { return fallback; } };
+
+/**
+ * Phase 8: the notification inbox, sending documents by e-mail / WhatsApp (always a person's
+ * click, with the PDF attached and every send logged), smart alerts per role, dashboard
+ * insights and the daily digest.
+ */
+@Injectable()
+export class EngageService implements OnModuleInit, OnModuleDestroy {
+  private readonly log = new Logger('Engage');
+  private timer: NodeJS.Timeout | null = null;
+  private lastDigest: string | null = null;
+
+  constructor(
+    private readonly prisma: PrismaService, private readonly engine: DocEngineService, private readonly pdf: DocPdfService,
+    private readonly gateway: MessagingGateway, private readonly audit: AuditService, private readonly finance: FinanceService,
+    private readonly sales: SalesService, private readonly purchase: PurchaseService, private readonly rental: RentalService, private readonly service: ServiceService,
+  ) {}
+
+  onModuleInit() {
+    if ((process.env.DIGEST_JOB ?? 'on') !== 'off' && process.env.NODE_ENV !== 'test') {
+      this.timer = setInterval(() => void this.tick(), 30 * 60 * 1000);
+      this.timer.unref?.();
+    }
+  }
+  onModuleDestroy() { if (this.timer) clearInterval(this.timer); }
+
+  // ── inbox ───────────────────────────────────────────────────────────────
+  async inbox(userId: string, opts: { unread?: boolean; take?: number; before?: string }) {
+    const now = new Date();
+    const where: Prisma.NotificationWhereInput = {
+      userId, channel: 'IN_APP', ...(opts.unread ? { readAt: null } : {}),
+      OR: [{ snoozeUntil: null }, { snoozeUntil: { lte: now } }],
+      ...(opts.before ? { createdAt: { lt: new Date(opts.before) } } : {}),
+    };
+    const [items, unread] = await Promise.all([
+      this.prisma.notification.findMany({ where, orderBy: { createdAt: 'desc' }, take: Math.min(opts.take ?? 30, 100), select: { id: true, title: true, body: true, href: true, module: true, category: true, priority: true, readAt: true, createdAt: true } }),
+      this.unread(userId),
+    ]);
+    return { items, unread };
+  }
+
+  unread(userId: string) {
+    const now = new Date();
+    return this.prisma.notification.count({ where: { userId, channel: 'IN_APP', readAt: null, OR: [{ snoozeUntil: null }, { snoozeUntil: { lte: now } }] } });
+  }
+
+  async read(userId: string, id: string | 'all') {
+    const r = await this.prisma.notification.updateMany({ where: { userId, readAt: null, ...(id === 'all' ? {} : { id }) }, data: { readAt: new Date() } });
+    return { updated: r.count, unread: await this.unread(userId) };
+  }
+
+  async snooze(userId: string, id: string, hours: number) {
+    const r = await this.prisma.notification.updateMany({ where: { userId, id }, data: { snoozeUntil: new Date(Date.now() + hours * 3600_000) } });
+    if (!r.count) throw notFound('Notification');
+    return { snoozedHours: hours };
+  }
+
+  async prefs(userId: string) {
+    return (await this.prisma.notificationPreference.findUnique({ where: { userId } })) ?? { userId, urgentEnabled: true, approvalsEnabled: true, tasksEnabled: true, remindersEnabled: true, infoEnabled: true, dailySummary: false };
+  }
+  async setPrefs(userId: string, p: { dailySummary?: boolean; remindersEnabled?: boolean; infoEnabled?: boolean }) {
+    const data = { dailySummary: p.dailySummary, remindersEnabled: p.remindersEnabled, infoEnabled: p.infoEnabled };
+    return this.prisma.notificationPreference.upsert({ where: { userId }, update: data, create: { userId, ...data } });
+  }
+
+  // ── send a document ─────────────────────────────────────────────────────
+  private async sendable(ctx: Ctx, type: string, id: string) {
+    this.engine.assertCan(ctx, type, 'print');
+    const doc = await this.engine.load(this.prisma, ctx, id, type);
+    if (!['SUBMITTED', 'APPROVED', 'CLOSED'].includes(doc.status) || (doc.status === 'SUBMITTED' && !['QTN', 'PI', 'SQ', 'RQ'].includes(type))) {
+      throw new BusinessError(doc.status === 'CANCELLED' ? 'A cancelled document cannot be sent.' : 'Approve the document before sending it.');
+    }
+    if (!finalPrintAllowed({ docType: doc.docType, einvoiceApplicable: ctx.company.einvoiceApplicable, buyerGstin: doc.partyGstin, irn: doc.irn })) {
+      throw new BusinessError('Generate the IRN first: only the final e-invoice copy can be sent to the customer.');
+    }
+    return doc;
+  }
+
+  async sendDefaults(ctx: Ctx, type: string, id: string) {
+    const doc = await this.sendable(ctx, type, id);
+    const party = doc.customerId
+      ? await this.prisma.customer.findUnique({ where: { id: doc.customerId }, select: { email: true, phone: true, companyName: true, contacts: { select: { name: true, email: true, mobile: true, isPrimary: true }, orderBy: { isPrimary: 'desc' }, take: 5 } } })
+      : doc.vendorId ? await this.prisma.vendor.findUnique({ where: { id: doc.vendorId }, select: { email: true, phone: true, companyName: true } }) : null;
+    const contacts = (party as { contacts?: { name: string; email: string | null; mobile: string | null }[] } | null)?.contacts ?? [];
+    const msg = (ch: 'EMAIL' | 'WHATSAPP') => docMessage({ docLabel: DOC_TYPES[type]?.label ?? type, docNo: doc.docNo, docDate: iso(doc.docDate)!, party: doc.partyName, amount: doc.grandTotal.toString(), dueDate: iso(doc.dueDate), company: ctx.company.tradeName ?? ctx.company.legalName }, ch);
+    const history = await this.prisma.notification.findMany({ where: { entityType: `Doc:${type}`, entityId: id, channel: { in: ['EMAIL', 'WHATSAPP'] } }, orderBy: { createdAt: 'desc' }, take: 10, select: { id: true, channel: true, title: true, status: true, error: true, createdAt: true } });
+    return {
+      email: party?.email ?? contacts.find((c) => c.email)?.email ?? '', phone: contacts.find((c) => c.mobile)?.mobile ?? party?.phone ?? '',
+      contacts, emailMsg: msg('EMAIL'), whatsappMsg: msg('WHATSAPP'),
+      modes: { email: this.gateway.emailMode, whatsapp: this.gateway.whatsappMode }, history,
+    };
+  }
+
+  async send(ctx: Ctx, type: string, id: string, b: { channel: 'EMAIL' | 'WHATSAPP'; to: string; cc?: string; subject?: string; message: string; attachPdf?: boolean }) {
+    const doc = await this.sendable(ctx, type, id);
+    let to: string[];
+    if (b.channel === 'EMAIL') {
+      const l = emailList(b.to);
+      if (l.bad || !l.ok.length) throw new BusinessError(l.bad ? `"${l.bad}" is not a valid e-mail address.` : 'Enter the e-mail address.');
+      to = l.ok;
+    } else {
+      const n = waNumber(b.to);
+      if (!n) throw new BusinessError('Enter a mobile number with WhatsApp (10 digits, or with country code).');
+      to = [n];
+    }
+    const file = b.attachPdf === false ? null : await this.pdf.render(ctx, type, id);
+    const attachment = file ? { filename: file.fileName, content: file.buffer, contentType: 'application/pdf' } : undefined;
+    const r = b.channel === 'EMAIL'
+      ? await this.gateway.email({ to, cc: b.cc ? emailList(b.cc).ok : undefined, subject: b.subject || `${DOC_TYPES[type]?.label} ${doc.docNo}`, text: b.message, replyTo: ctx.company.email ?? undefined, attachments: attachment ? [attachment] : [] })
+      : await this.gateway.whatsapp({ to: to[0]!, text: b.message, document: attachment });
+    await this.prisma.notification.create({
+      data: {
+        userId: ctx.user.id, channel: b.channel, title: `${doc.docNo} sent to ${to.join(', ')}${r.mode === 'sandbox' ? ' (sandbox)' : ''}`, body: b.message.slice(0, 2000),
+        module: DOC_TYPES[type]?.module ?? null, entityType: `Doc:${type}`, entityId: id, href: null, category: 'INFORMATION',
+        status: r.ok ? 'SENT' : 'FAILED', error: r.error ?? null, sentAt: r.ok ? new Date() : null,
+      },
+    });
+    await this.audit.log({ actorId: ctx.user.id, module: DOC_TYPES[type]?.module ?? 'documents', action: `SEND_${b.channel}`, entityType: `Doc:${type}`, entityId: id, after: { to, ok: r.ok, mode: r.mode, messageId: r.id, error: r.error ?? null } });
+    if (!r.ok) throw new BusinessError(`Not sent: ${r.error}`);
+    return { ok: true, mode: r.mode, to, messageId: r.id };
+  }
+
+  // ── smart alerts ────────────────────────────────────────────────────────
+  private async alertInputs(ctx: Ctx): Promise<AlertInputs> {
+    const today = todayIst();
+    const c = ctx.companyId;
+    const [overdue, appr, svc, warranty, bills] = await Promise.all([
+      this.prisma.doc.findMany({ where: { companyId: c, docType: { in: ['TI', 'DN'] }, status: { in: LIVE }, balanceDue: { gt: 0 }, dueDate: { lt: d0(today) } }, select: { dueDate: true, balanceDue: true } }),
+      this.prisma.doc.findMany({ where: { companyId: c, status: 'SUBMITTED' }, select: { updatedAt: true } }),
+      this.prisma.doc.findMany({ where: { companyId: c, docType: 'ST', status: 'APPROVED', OR: [{ stage: null }, { stage: { in: ['OPEN', 'ASSIGNED'] } }] }, select: { docDate: true, data: true } }),
+      this.prisma.machine.count({ where: { warrantyEnd: { gte: d0(today), lte: d0(addDays(today, 30)) } } }),
+      this.prisma.doc.findMany({ where: { companyId: c, docType: 'PB', status: { in: LIVE }, balanceDue: { gt: 0 }, dueDate: { lte: d0(addDays(today, 7)) } }, select: { balanceDue: true } }),
+    ]);
+    const [follow, reorder, rent, amc] = await Promise.all([
+      safe(async () => (await this.sales.followUps(ctx, {})).length, 0),
+      safe(async () => (await this.purchase.reorder(ctx)).length, 0),
+      safe(async () => { const d = await this.rental.dueList(ctx); return (d as { rows: { periods: unknown[] }[] }).rows.reduce((n, r) => n + r.periods.length, 0); }, 0),
+      safe(() => this.service.amcDue(ctx, 7), { visits: [], renewals: [] }),
+    ]);
+    return {
+      today,
+      overdueInvoices: overdue.map((d) => ({ due: iso(d.dueDate)!, balance: d.balanceDue.toString() })),
+      followUpsDue: follow, approvalsWaiting: appr.map((a) => ({ since: iso(a.updatedAt)! })), reorderItems: reorder, rentPeriodsDue: rent,
+      amcVisitsDue: amc.visits.length, amcRenewals: amc.renewals.length,
+      serviceOpen: svc.map((s) => ({ priority: String((s.data as Record<string, unknown> | null)?.priority ?? 'NORMAL'), since: iso(s.docDate)! })),
+      warrantyEndingSoon: warranty, billsDueThisWeek: bills.map((b) => ({ balance: b.balanceDue.toString() })),
+    };
+  }
+
+  async alerts(ctx: Ctx): Promise<Alert[]> {
+    return visibleAlerts(buildAlerts(await this.alertInputs(ctx)), ctx.user.permissions, ctx.user.roleCode === 'SUPER_ADMIN');
+  }
+
+  // ── dashboard insights ──────────────────────────────────────────────────
+  async insights(ctx: Ctx) {
+    const can = (p: string) => ctx.user.roleCode === 'SUPER_ADMIN' || ctx.user.permissions.includes(p);
+    const today = todayIst();
+    const out: Record<string, unknown> = { asOf: today };
+    if (can('billing:view') || can('finance:view') || can('sales:view')) {
+      const start = `${Number(today.slice(0, 4)) - 1}-${today.slice(5, 7)}-01`;
+      const docs = await this.prisma.doc.findMany({ where: { companyId: ctx.companyId, docType: { in: ['TI', 'CN'] }, status: { in: LIVE }, docDate: { gte: d0(start) } }, select: { docType: true, docDate: true, taxableTotal: true, kind: true, customerId: true, partyName: true } });
+      const months: { month: string; sales: string; rent: string; service: string }[] = [];
+      for (let i = 12; i >= 0; i--) {
+        const d = new Date(Date.UTC(Number(today.slice(0, 4)), Number(today.slice(5, 7)) - 1 - i, 1));
+        const key = d.toISOString().slice(0, 7);
+        const ofMonth = docs.filter((x) => iso(x.docDate)!.startsWith(key));
+        const sum = (f: (k: string | null) => boolean) => money2(ofMonth.filter((x) => f(x.kind)).reduce((s, x) => s.add(dec(x.taxableTotal.toString()).mul(x.docType === 'CN' ? -1 : 1)), dec(0)));
+        months.push({ month: key, rent: sum((k) => k === 'RENT'), service: sum((k) => k === 'SERVICE' || k === 'AMC'), sales: sum((k) => !['RENT', 'SERVICE', 'AMC'].includes(k ?? '')) });
+      }
+      out.monthly = months;
+      const fyStart = ctx.fy ? ctx.fy.startDate : d0(`${Number(today.slice(0, 4)) - (Number(today.slice(5, 7)) < 4 ? 1 : 0)}-04-01`);
+      const top = new Map<string, { name: string; value: ReturnType<typeof dec> }>();
+      for (const x of docs) if (x.docDate >= fyStart && x.customerId) { const t = top.get(x.customerId) ?? { name: x.partyName ?? '—', value: dec(0) }; t.value = t.value.add(dec(x.taxableTotal.toString()).mul(x.docType === 'CN' ? -1 : 1)); top.set(x.customerId, t); }
+      out.topCustomers = [...top.entries()].sort((a, b) => b[1].value.cmp(a[1].value)).slice(0, 5).map(([id, t]) => ({ id, name: t.name, value: money2(t.value) }));
+    }
+    if (can('finance:view')) {
+      const cash = await this.prisma.journalLine.aggregate({ where: { account: { systemKey: { in: ['BANK', 'CASH'] } }, journal: { companyId: ctx.companyId } }, _sum: { debit: true, credit: true } });
+      out.cash = money2(dec(cash._sum.debit?.toString()).sub(dec(cash._sum.credit?.toString())));
+      const ag = await this.finance.ageing(ctx, 'CUSTOMER');
+      out.receivableAgeing = { buckets: ag.buckets, totals: ag.totals, total: ag.total };
+      const pay = await this.finance.ageing(ctx, 'VENDOR');
+      out.payable = pay.total;
+    }
+    if (can('statutory:view')) out.gstPayable = (await this.finance.gstr3b(ctx, today.slice(0, 7))).cashPayable.total;
+    if (can('rental:view') || can('machines:view')) {
+      const fleet = await this.prisma.machine.groupBy({ by: ['status'], where: { ownershipType: 'RENTAL_FLEET' }, _count: true });
+      const total = fleet.reduce((n, f) => n + f._count, 0);
+      const rented = fleet.find((f) => f.status === 'RENTED')?._count ?? 0;
+      out.fleet = { total, rented, utilisationPct: total ? Math.round((rented / total) * 100) : 0, byStatus: fleet.map((f) => ({ status: f.status, count: f._count })) };
+    }
+    if (can('service:view')) {
+      const st = await this.prisma.doc.groupBy({ by: ['stage'], where: { companyId: ctx.companyId, docType: 'ST', status: 'APPROVED' }, _count: true });
+      out.service = st.map((s) => ({ stage: s.stage ?? 'OPEN', count: s._count }));
+    }
+    return out;
+  }
+
+  // ── daily digest ────────────────────────────────────────────────────────
+  /** Once a day after 07:30 IST: an in-app digest of each user's alerts; an e-mail too for those who asked. */
+  async digest(asUser: { id: string; email: string; roleId: string }, companyId: string) {
+    const company = await this.prisma.company.findUniqueOrThrow({ where: { id: companyId } });
+    const admin: Ctx = { user: { id: asUser.id, email: asUser.email, roleId: asUser.roleId, roleCode: 'SUPER_ADMIN', permissions: [] }, company, companyId, fy: null };
+    const all = buildAlerts(await this.alertInputs(admin));
+    if (!all.length) return { users: 0, alerts: 0 };
+    const users = await this.prisma.user.findMany({
+      where: { status: 'ACTIVE', OR: [{ role: { code: 'SUPER_ADMIN' } }, { companies: { some: { companyId } } }] },
+      select: { id: true, email: true, firstName: true, role: { select: { code: true, permissions: { select: { permission: { select: { code: true } } } } } }, notificationPrefs: { select: { dailySummary: true, remindersEnabled: true } } },
+    });
+    let n = 0;
+    for (const u of users) {
+      if (u.notificationPrefs?.remindersEnabled === false) continue;
+      const mine = visibleAlerts(all, u.role?.permissions.map((p) => p.permission.code) ?? [], u.role?.code === 'SUPER_ADMIN');
+      if (!mine.length) continue;
+      const body = mine.map((a) => `• ${a.title} — ${a.detail}`).join('\n');
+      await this.prisma.notification.create({ data: { userId: u.id, channel: 'IN_APP', title: `Today (${company.code}): ${mine.length} thing(s) need attention`, body, href: '/dashboard', module: 'dashboard', category: 'REMINDERS', priority: mine.some((a) => a.level === 'critical') ? 'HIGH' : 'NORMAL', status: 'SENT', sentAt: new Date() } });
+      if (u.notificationPrefs?.dailySummary) {
+        const r = await this.gateway.email({ to: [u.email], subject: `Daily summary — ${company.legalName} — ${formatDate(todayIst())}`, text: `Hello ${u.firstName},\n\n${body}\n\nOpen the ERP dashboard for details.` });
+        await this.prisma.notification.create({ data: { userId: u.id, channel: 'EMAIL', title: `Daily summary to ${u.email}${r.mode === 'sandbox' ? ' (sandbox)' : ''}`, body, category: 'REMINDERS', status: r.ok ? 'SENT' : 'FAILED', error: r.error ?? null, sentAt: r.ok ? new Date() : null } });
+      }
+      n++;
+    }
+    return { users: n, alerts: all.length };
+  }
+
+  private async tick() {
+    const now = new Date();
+    const day = todayIst(now);
+    const hm = new Intl.DateTimeFormat('en-GB', { hour: '2-digit', minute: '2-digit', hour12: false, timeZone: 'Asia/Kolkata' }).format(now);
+    if (this.lastDigest === day || hm < '07:30') return;
+    this.lastDigest = day;
+    try {
+      const admin = await this.prisma.user.findFirst({ where: { status: 'ACTIVE', role: { code: 'SUPER_ADMIN' } } });
+      if (!admin) return;
+      for (const c of await this.prisma.company.findMany({ where: { isActive: true } })) {
+        const r = await this.digest(admin, c.id);
+        await this.audit.log({ actorId: admin.id, module: 'dashboard', action: 'DAILY_DIGEST', entityType: 'Company', entityId: c.id, after: r });
+      }
+    } catch (e) { this.log.error(`Daily digest failed: ${(e as Error).message}`); }
+  }
+}

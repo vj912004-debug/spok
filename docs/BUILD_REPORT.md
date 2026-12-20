@@ -639,3 +639,61 @@ Automated checks:
 - Opening balances go in through a journal voucher against the capital account.
 - The ledger accounts are shared by both companies (as masters are); the entries are per company.
 - HR is attendance and leave only. Payroll, PF / ESI and salary slips are out of scope for this phase.
+
+## Phase 8 — Smart features, notifications, WhatsApp / e-mail, dashboard
+
+### What was built
+
+- **Notifications inbox.** The bell in the top bar shows the unread count, refreshed every minute, and the latest ten. The **Notifications** page lists all of them. You can mark one or all read, snooze one for 24 hours, and set preferences: daily summary e-mail, reminders, information messages. Engine events already create these notifications (approvals, rent, service, leave and so on).
+- **Send a document by e-mail or WhatsApp.** A **Send** button appears on every approved document that has a customer or vendor.
+  - The form fills in the party's e-mail or mobile number and its contacts, plus a ready message with the document number, date and amount in ₹ (Indian format).
+  - The PDF is attached.
+  - You press Send, then confirm "Yes, send to …". Nothing is sent automatically, and the AI assistant has no tool that sends.
+  - Every send is saved on the document ("Sent before") and in the audit log.
+  - Sending is refused for drafts, cancelled documents, and e-invoice-applicable invoices that do not yet have an IRN.
+  - Without SMTP or WhatsApp keys the gateway runs in **sandbox** mode: the send is logged and marked as sandbox, and nothing leaves the server.
+  - With keys it uses SMTP (nodemailer) and the Meta WhatsApp Cloud API (media upload, then a document message).
+- **Smart alerts** (`packages/domain/src/engage.ts`), shown on the dashboard and filtered by the user's permissions:
+  - overdue receivables, with how many are more than 30 days late
+  - service tickets not attended (critical / older than 2 days)
+  - documents waiting for approval
+  - rent periods due for invoicing
+  - purchase bills due this week
+  - items at or below reorder level
+  - follow-ups due
+  - AMC visits due and renewals
+  - warranties ending within 30 days
+
+  Each alert has an icon and a label, so its level never depends on colour alone.
+- **Dashboard insights**, also permission-aware:
+  - billing by month for the last 13 months (taxable value, net of credit notes; hover a month for the sales / rent / service split, or switch to a table)
+  - cash and bank balance from the books
+  - payables
+  - receivables older than 60 days
+  - GST payable this month
+  - rental fleet on hire, as a percentage
+  - top 5 customers this FY
+  - service tickets by stage
+
+  A sales user does not see cash, GST or payables.
+- **Daily digest** at about 07:30 IST, for each company. Every active user gets an in-app summary of the alerts their role can see. Users who turned on *daily summary* also get it by e-mail. An admin can run it by hand (`POST /dashboard/digest`). Set `DIGEST_JOB=off` to stop it.
+
+### How to test
+
+1. Open the dashboard: the alerts, the monthly chart (hover a column; **Show as table**), the tiles and the top customers.
+2. Click the bell, then **Open inbox**. Snooze a notification and turn on *E-mail me a daily summary*.
+3. Open an approved quotation and click **Send**. Pick WhatsApp, check the message, press **Send…** and then **Yes, send to …**. The toast says sandbox, and the send appears under "Sent before" the next time you open the dialog.
+4. On a B2B tax invoice without an IRN, **Send** explains that the IRN must be generated first.
+5. Sign in as `rahul.sharma@sumeshpetroleum.com`: the dashboard shows only sales-related alerts and no cash tile.
+
+Automated checks:
+- Domain: 121 tests, 5 new: number and e-mail parsing, templates, alert building, filtering by permission.
+- `smoke-v2.py`: 16 new Phase 8 checks.
+- `demo-v2.py`: an engage step.
+
+### Known gaps
+
+- WhatsApp only allows free-form messages within 24 hours of the customer's last message. Before going live, register a template for first messages, such as a "document shared" template.
+- SMTP and WhatsApp were tested in sandbox only. Set the keys in `.env` and send to yourself first.
+- Receipts from customers (delivery and read ticks) are not tracked back from WhatsApp.
+- Notifications reach users in the app and by e-mail. There is no browser push or SMS.

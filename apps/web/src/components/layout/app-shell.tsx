@@ -12,6 +12,7 @@ import { CompanyProvider, useCompany } from '@/lib/company';
 import { MENU } from '@/lib/menu';
 import { CommandPalette } from '@/components/erp/command-palette';
 import { ToastHost } from '@/components/erp/toast';
+import { NotificationBell } from '@/components/erp/engage';
 import { useHotkeys } from '@/hooks/use-hotkeys';
 
 const ICONS: Record<string, React.ComponentType<{ className?: string }>> = {
@@ -123,6 +124,7 @@ function Shell({ children }: { children: React.ReactNode }) {
                 {ctx.fy ? <span className="rounded bg-[var(--surface-muted)] px-1.5 py-0.5 font-mono text-[10px] text-[var(--ink-muted)]">FY {ctx.fy.code}</span> : null}
               </label>
             ) : null}
+            <NotificationBell />
             <span className="hidden text-xs text-[var(--ink-muted)] md:inline">{[user?.firstName, user?.lastName].filter(Boolean).join(' ')}</span>
             <button type="button" onClick={() => void logout()} className="rounded p-1.5 text-[var(--ink-muted)] hover:bg-[var(--surface-muted)]" aria-label="Sign out" title="Sign out"><LogOut className="h-4 w-4" /></button>
           </div>

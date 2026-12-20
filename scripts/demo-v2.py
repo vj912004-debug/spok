@@ -146,4 +146,12 @@ try:
     print(f"  {rp['posted']} posted now · debit {tb['totalDebit']} = credit {tb['totalCredit']} · profit {tb['pnl']['profit']}")
 except SystemExit as e:
     print('  stopped:', e)
+print('Engage: send the quotation on WhatsApp (sandbox unless keys are set), today\'s alerts, daily digest')
+try:
+    w = call('POST', f"/send/QTN/{qtn['id']}", {'channel': 'WHATSAPP', 'to': '9825012345', 'message': f"Dear customer, please find our quotation {qtn['docNo']}."})
+    al = call('GET', '/dashboard/alerts')
+    dg = call('POST', '/dashboard/digest', {})
+    print(f"  {qtn['docNo']} sent ({w['mode']}) · {len(al)} alert(s): {', '.join(a['title'] for a in al[:3])} · digest to {dg['users']} user(s)")
+except SystemExit as e:
+    print('  stopped:', e)
 print('Done.')

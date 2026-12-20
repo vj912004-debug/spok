@@ -6,14 +6,27 @@ import { DOC_TYPES, MACHINE_STATUSES } from '@sumesh/domain';
 import { api } from '@/lib/api';
 import { useCompany } from '@/lib/company';
 import { ErrorNote, PageHeader, Panel, inr } from '@/components/erp/kit';
+import { AlertList, MonthlyBars, type Alert, type Month } from '@/components/erp/engage';
 
 type Sum = { fy: string | null; salesFy: string; receivable: string; openQuotes: { count: number; value: string }; awaitingApproval: number; drafts: number; open: { docType: string; status: string; count: number }[]; machines: { status: string; count: number }[] };
+
+type Insights = {
+  monthly?: Month[]; topCustomers?: { id: string; name: string; value: string }[]; cash?: string; payable?: string; gstPayable?: string;
+  receivableAgeing?: { buckets: string[]; totals: string[]; total: string };
+  fleet?: { total: number; rented: number; utilisationPct: number }; service?: { stage: string; count: number }[];
+};
 
 export default function Dashboard() {
   const { ctx } = useCompany();
   const [s, setS] = useState<Sum | null>(null);
   const [error, setError] = useState('');
-  useEffect(() => { api<Sum>('/dashboard/summary').then(setS).catch((e) => setError(e.message)); }, []);
+  const [alerts, setAlerts] = useState<Alert[] | null>(null);
+  const [ins, setIns] = useState<Insights | null>(null);
+  useEffect(() => {
+    api<Sum>('/dashboard/summary').then(setS).catch((e) => setError(e.message));
+    api<Alert[]>('/dashboard/alerts').then(setAlerts).catch(() => setAlerts([]));
+    api<Insights>('/dashboard/insights').then(setIns).catch(() => setIns({}));
+  }, []);
   const byType = new Map<string, Record<string, number>>();
   for (const r of s?.open ?? []) byType.set(r.docType, { ...(byType.get(r.docType) ?? {}), [r.status]: r.count });
   const tile = (label: string, value: string, href?: string, tone = '') => (
@@ -36,6 +49,33 @@ export default function Dashboard() {
               {tile('Awaiting my approval', String(s.awaitingApproval), '/approvals', s.awaitingApproval ? 'text-amber-700' : '')}
               {tile('Drafts', String(s.drafts))}
             </div>
+            <div className="grid gap-3 lg:grid-cols-3">
+              <Panel title="Needs attention">{alerts ? <AlertList alerts={alerts} /> : <p className="text-sm text-[var(--ink-muted)]">Checking…</p>}</Panel>
+              {ins?.monthly ? <Panel title="Billing by month (taxable, net of credit notes)" className="lg:col-span-2"><MonthlyBars months={ins.monthly} /></Panel> : null}
+            </div>
+            {ins && (ins.cash || ins.fleet || ins.gstPayable) ? (
+              <div className="grid grid-cols-2 gap-3 lg:grid-cols-5">
+                {ins.cash !== undefined ? tile('Cash & bank (books)', inr(ins.cash, 0), '/finance/ledgers/1100') : null}
+                {ins.payable !== undefined ? tile('Payable to vendors', inr(ins.payable, 0), '/finance/ageing') : null}
+                {ins.receivableAgeing ? tile('Receivable over 60 days', inr(ins.receivableAgeing.totals.slice(2).reduce((a, b) => a + Number(b), 0), 0), '/finance/ageing', Number(ins.receivableAgeing.totals.slice(2).reduce((a, b) => a + Number(b), 0)) > 0 ? 'text-amber-700' : '') : null}
+                {ins.gstPayable !== undefined ? tile('GST payable this month', inr(ins.gstPayable, 0), '/statutory/gst') : null}
+                {ins.fleet ? tile(`Rental fleet on hire (${ins.fleet.rented}/${ins.fleet.total})`, `${ins.fleet.utilisationPct}%`, '/costing/fleet') : null}
+              </div>
+            ) : null}
+            {ins?.topCustomers?.length || ins?.service?.length ? (
+              <div className="grid gap-3 lg:grid-cols-2">
+                {ins.topCustomers?.length ? (
+                  <Panel title="Top customers this FY">
+                    <ol className="space-y-1 text-[13px]">{ins.topCustomers.map((c, i) => <li key={c.id} className="flex justify-between gap-2"><Link href={`/masters/customers/${c.id}`} className="truncate hover:text-[var(--navy)]">{i + 1}. {c.name}</Link><span className="tabular-nums">{inr(c.value, 0)}</span></li>)}</ol>
+                  </Panel>
+                ) : null}
+                {ins.service?.length ? (
+                  <Panel title="Service tickets by stage">
+                    <ul className="space-y-1 text-[13px]">{ins.service.map((r) => <li key={r.stage} className="flex justify-between"><Link href="/service/tickets" className="hover:text-[var(--navy)]">{r.stage.charAt(0) + r.stage.slice(1).toLowerCase()}</Link><span className="tabular-nums">{r.count}</span></li>)}</ul>
+                  </Panel>
+                ) : null}
+              </div>
+            ) : null}
             <div className="grid gap-3 lg:grid-cols-3">
               <Panel title="Open documents" className="lg:col-span-2">
                 {byType.size ? (

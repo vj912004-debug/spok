@@ -4,7 +4,7 @@ import Link from 'next/link';
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import {
-  ArrowRightLeft, Check, Copy, FileText, GitBranch, Plus, Printer, Save, Send, Trash2, X, XCircle, Lock, Unlock,
+  ArrowRightLeft, Check, Copy, FileText, GitBranch, Plus, Printer, Save, Send, Mail, Trash2, X, XCircle, Lock, Unlock,
 } from 'lucide-react';
 import { DOC_FORMS, DOC_TYPES, computeTotals, stateCodeOf, type FieldDef, type DocFormDef } from '@sumesh/domain';
 import { api, apiDownload } from '@/lib/api';
@@ -20,6 +20,7 @@ import { PurchaseExtras } from './purchase-extras';
 import { BillingExtras } from './billing-extras';
 import { RentalExtras } from './rental-extras';
 import { ServiceExtras } from './service-extras';
+import { SendDocModal } from './engage';
 
 export type Line = {
   key: string; id?: string; itemId: string | null; itemLabel?: string | null; description: string; hsn: string; uom: string;
@@ -71,7 +72,7 @@ export function DocForm({ type, id }: { type: string; id: string | null }) {
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
   const [dirty, setDirty] = useState(false);
-  const [modal, setModal] = useState<null | 'cancel' | 'reject' | 'convert'>(null);
+  const [modal, setModal] = useState<null | 'cancel' | 'reject' | 'convert' | 'send'>(null);
 
   const load = useCallback(async () => {
     if (!id) return;
@@ -196,6 +197,7 @@ export function DocForm({ type, id }: { type: string; id: string | null }) {
           {a.includes('close') ? <Btn kind="ghost" onClick={() => act('close')}><Lock className="h-3.5 w-3.5" />Close</Btn> : null}
           {a.includes('reopen') ? <Btn kind="ghost" onClick={() => act('reopen')}><Unlock className="h-3.5 w-3.5" />Reopen</Btn> : null}
           {doc ? <Btn kind="ghost" onClick={print} title="Print / PDF (Ctrl+P)"><Printer className="h-3.5 w-3.5" />Print</Btn> : null}
+          {doc && ['APPROVED', 'CLOSED'].includes(doc.status) && form.party !== 'none' && (doc.customerId || doc.vendorId) ? <Btn kind="ghost" onClick={() => setModal('send')} title="E-mail or WhatsApp with the PDF"><Mail className="h-3.5 w-3.5" />Send</Btn> : null}
           {doc && can(`${def.module}:create`) ? <Btn kind="ghost" onClick={duplicate}><Copy className="h-3.5 w-3.5" />Copy</Btn> : null}
           {a.includes('cancel') ? <Btn kind="danger" onClick={() => setModal('cancel')}><XCircle className="h-3.5 w-3.5" />Cancel doc</Btn> : null}
         </>}
@@ -290,6 +292,7 @@ export function DocForm({ type, id }: { type: string; id: string | null }) {
         ) : null}
       </div>
 
+      {modal === 'send' && id ? <SendDocModal type={type} id={id} onClose={() => setModal(null)} /> : null}
       {modal === 'cancel' || modal === 'reject' ? (
         <ReasonModal title={modal === 'cancel' ? `Cancel ${doc?.docNoFull}` : `Reject ${doc?.docNoFull}`} note={modal === 'cancel' ? 'Cancelling reverses stock and accounts posted by this document. It cannot be undone.' : 'The document goes back to draft with your reason.'}
           onClose={() => setModal(null)} onOk={(reason) => act(modal, { reason })} />

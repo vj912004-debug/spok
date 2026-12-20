@@ -15,6 +15,7 @@ export const MENU: MenuGroup[] = [
   { key: 'home', label: 'Home', icon: 'home', items: [
     { label: 'Dashboard', href: '/dashboard' },
     { label: 'My approvals', href: '/approvals' },
+    { label: 'Notifications', href: '/notifications' },
     { label: 'AI assistant', href: '/assistant', perm: 'ai:view' },
   ] },
   { key: 'masters', label: 'Masters', icon: 'database', items: [master('customers'), master('vendors'), master('items'), master('warehouses'), { label: 'Terms templates', href: '/settings/terms', perm: 'settings:view' }] },

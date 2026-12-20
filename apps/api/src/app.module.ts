@@ -12,6 +12,7 @@ import { BillingModule } from './modules/billing/billing.module.js';
 import { RentalModule } from './modules/rental/rental.module.js';
 import { ServiceModule } from './modules/service/service.module.js';
 import { FinanceModule } from './modules/finance/finance.module.js';
+import { EngageModule } from './modules/engage/engage.module.js';
 
 @Module({
   imports: [
@@ -27,6 +28,7 @@ import { FinanceModule } from './modules/finance/finance.module.js';
     RentalModule,
     ServiceModule,
     FinanceModule,
+    EngageModule,
     AiModule,
   ],
 })
