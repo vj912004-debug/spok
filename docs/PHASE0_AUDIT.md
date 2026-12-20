@@ -1,154 +1,197 @@
 # Phase 0 — Audit & Plan (Sumesh Petroleum ERP + CRM v2)
 
-Date: 20-12-2026 · Status: **waiting for approval, no code changed**
+Date: 20-12-2026 · Status: **waiting for your approval. No application code has been changed.**
 
-## 0. Which codebase this audit covers
-
-The repository attached to this session, `vj912004-debug/spok`, is **empty**. It was created on 20-12-2026 and has no commits, branches or files. You have four other Sumesh repos, so I looked at each one (read-only clones, nothing changed):
-
-| Repo | Last push | What it is |
-|---|---|---|
-| **`Sumeshpet`** | 20-12-2026 | **Full ERP + CRM**: Next.js 15 + Prisma + PostgreSQL, 102 tables, 109 screens, phases 0–5 done (including AI). **This audit covers this one.** |
-| `spvt` | 12-12-2026 | Separate NestJS + Next.js pnpm monorepo, a "form-driven" dev build with 136 generic record types. Earlier attempt. |
-| `sumesh` | 08-07-2026 | Vite + React frontend only (axios, no backend in repo). Early prototype. |
-| `Sumeshpetroleum` | 30-06-2026 | Next.js frontend-only clickable prototype on mock data. |
-
-On `Sumeshpet`: `npm ci`, `prisma generate`, **`tsc --noEmit` is clean** and **all 165 unit tests pass** (15 files). I did not run the e2e (Playwright) suite here because it needs a database.
-
-**Key finding: most of the 19 modules in the brief already exist in `Sumeshpet`.** A full rebuild would throw away working, tested code. I recommend **evolving `Sumeshpet` in place**: keep its stack and architecture, close the gaps listed in §3, and refactor the two structural weak points (multi-GSTIN and the machine-serial backbone).
+> **Revision 2.** The first version of this file audited `Sumeshpet`, because `spok` was empty at the time. Two commits have since landed on `spok/main` ("first commit", then "Keep only AI Assistant and Auth, strip ERP and workflow modules"). This revision audits **that** code. `Sumeshpet` is kept below as a source of reusable logic.
 
 ---
 
-## 1. Tech stack (Sumeshpet)
+## 1. Current state
+
+| Check | Result |
+|---|---|
+| Git | `main` = 2 commits, clean. All 254 files arrived in the second commit; the stripped module code was **never committed here**, so it cannot be recovered from this repo's history. |
+| Branch | This session can only push to `claude/tender-lovelace-3z3s2d` (it has `main` merged in). `rebuild/v2` can be created later from it if you prefer that name. |
+| Install | `npm ci` ✅ (npm workspaces) |
+| API typecheck | `tsc --noEmit` ✅ |
+| API tests | 7/7 ✅ (number series, auth). This needed `@rolldown/binding-linux-x64-gnu`, a native test binding that npm skipped; Phase 1 fixes it in `package.json`. |
+| Web build | `next build` ✅, 5 routes. Standalone `tsc` shows one error (`LayoutProps`, a type Next generates during build). |
+| Prisma | `generate` ✅. 128 models, 44 enums, 16 migrations (118 `CREATE TABLE`). |
+
+## 2. Tech stack
 
 | Layer | What it uses |
 |---|---|
-| Frontend | Next.js 15 App Router, React 19, Tailwind, Radix UI, cmdk (Ctrl+K palette), TanStack Table + Virtual, react-hook-form + zod 4, recharts, sonner |
-| State | Server components and server actions for data; Zustand for UI state only |
-| Backend | Next.js server actions + 26 API routes. Layers: `lib/` (pure domain logic, unit-tested) → `server/services/` (transactions, audit, BusinessError) → `server/actions/` (permission check + run) → `server/queries/` (page loaders that strip hidden fields) |
-| Database | PostgreSQL 16 via Prisma 6, 10 migrations. Money `Decimal(18,2)`, quantity `Decimal(18,3)`, decimal.js for arithmetic |
-| Auth | Better Auth (email/password), roles × module/action grants, field-level hiding, owner bypass, separate customer-portal sessions |
-| Jobs | pg-boss worker (`worker/`), schedules in Asia/Kolkata |
-| PDF | `@react-pdf/renderer` with a print-format designer |
-| Files | S3-compatible storage or local disk |
-| Integrations | e-invoice/EWB provider seam (sandbox + GSP), GSTIN lookup, SMTP, Meta WhatsApp Cloud API, Anthropic SDK (tool-calling, drafts only) |
-| Tests | Vitest (165 unit tests) and Playwright (one suite per phase) |
-| Hosting | Docker / docker-compose and Vercel (`docs/DEPLOY-VERCEL.md`). **Note:** Vercel has no always-on worker, so auto rent billing, AMC, reminders and the e-invoice retry need the worker hosted elsewhere (a small VM, Railway or Fly) or replaced with Vercel Cron. |
+| Monorepo | npm workspaces: `apps/api`, `apps/web`, `packages/database` |
+| Frontend | Next.js 16 (App Router), React 19, Tailwind 4, framer-motion, lucide, @xyflow/react. **No table, form or validation library yet.** |
+| State | React context (`lib/auth.tsx`), a fetch wrapper (`lib/api.ts`), and form drafts in localStorage (`use-form-draft`) |
+| Backend | NestJS 12 REST under `/api` (ESM), Swagger at `/api/docs`, class-validator DTOs |
+| Database | PostgreSQL via Prisma 6 (docker-compose, or `db:up` with embedded Postgres) |
+| Auth | JWT (passport-jwt) + bcrypt, password-reset OTP, `Role` → `Permission` (string codes), `PermissionsGuard`, `SUPER_ADMIN` bypass, field masking util |
+| Audit | `AuditLog` + `AuditService` + `GET /api/audit` |
+| PDF | `pdfkit` (`common/utils/pdf.util.ts`) plus an amount-in-words helper |
+| AI | `ai/` module: chat, NL search, form assist, document extract, next actions, settings and usage logs, 1,343 lines of permission-aware tools. **The provider is OpenAI-compatible (`AI_BASE_URL`, default `gpt-4o-mini`).** |
+| Hosting | docker-compose for Postgres; no production deployment config in the repo |
 
-## 2. What exists today
+## 3. What exists
 
-Nav groups: **Today · Sell · Rent · Serve · Make · Buy · Money · People · Insights · Settings · Portal · /tech (PWA)**.
+**API modules:** `auth`, `audit`, `ai`, `prisma` only. Every ERP controller and service was removed.
 
-| Brief module | Exists in Sumeshpet | Notes |
-|---|---|---|
-| 1 Masters | ✅ mostly | Company, Branch, FY, NumberSeries `{PREFIX}/{FY}/{SEQ}`, Item, UOM, TaxRate, PriceList, Terms, Customer (+sites/contacts, GSTIN fetch), Vendor, Location, Roles, Users. **No single Machine master** (see §3.1). **Only one company per login** (see §3.2). |
-| 2 Sales & CRM | ✅ mostly | Lead + activities, lead score, Kanban on leads, QTN (revisions R0/R1…, configurator), CPO, PI, SO, approvals, chain strip, PDFs, tenders. Chain is QTN → [CPO] → [PI] → SO; **no PI from SO**. Sources include IndiaMART/TradeIndia/Dial4Trade, but **there is no automatic import**. |
-| 3 Engineering | ✅ partly | Versioned BOM templates, ECN (`BomChange`), order BOM copied at WO. No "suggest closest past job". No structured tech-spec sheet. |
-| 4 MRP | ✅ partly | Netting against free stock and open POs, auto indent, reorder job. **No stock reservation against SO/WO.** |
-| 5 Purchase | ✅ mostly | Indent → RFQ → quote comparison → PO → GRN → Bill. Job-work fields exist. **No PO amendment, no best-vendor suggestion.** |
-| 6 Stores | ✅ partly | Stock ledger (weighted average), issue/return/transfer/adjust/gate pass. **No gate entry, no job-work challan out/in, no batch tracking.** |
-| 7 Production | ✅ partly | Work order (holds `serialNos[]`), job-card stages, labour, costing. **No one-job-card-per-serial, no rework note.** |
-| 8 QC | ✅ partly | QC inspection, test certificate. **No structured FAT report, no warranty card, no calibration register.** |
-| 9 Bill passing | ✅ mostly | 3-way match with hold/override approval, TDS. **No purchase debit note, tolerance not configurable.** |
-| 10 Dispatch | ✅ mostly | Packing list, dispatch, EWB sandbox. Commissioning date on equipment. **No separate installation & commissioning report.** |
-| 11 Tax invoices | ✅ mostly | TI, credit note, e-invoice sandbox with retry, CGST/SGST vs IGST, advance on account. TI `kind` is MACHINE / SERVICE / RENTAL only. **No sales debit note, no explicit PI-advance adjustment on the TI.** |
-| 12 Rental | ✅ strong | Fleet, rate cards, contracts, clash check, Gantt timeline (drag to extend), dispatch/return challans, damage assessment, maintenance blocks, pro-rata monthly billing run, deposits-held liability ledger. |
-| 13 Service | ✅ strong | Service calls with SLA, coverage check, scheduling with technician suggestion, offline technician PWA, site reports, oil readings and trends, lab reports, AMC scheduler and renewals, expenses, QR self-service. |
-| 14 Costing | ✅ partly | Work-order actual vs standard. Rental P&L per machine and service job cost need verifying and finishing. |
-| 15 Finance | ✅ strong | Double-entry journal, receipts, payments, ledgers, ageing, bank reconciliation, TDS, Tally XML. |
-| 16 Statutory | ✅ partly | GSTR-1, 3B, HSN, TDS. **No ITC-04.** |
-| 17 HR & payroll | ✅ strong | Employees, attendance (site days from visits), leave, payroll with PF/ESI/PT/TDS, payslips. |
-| 18 Machine record | ⚠️ partial | `/insights/machines` stitches history together from three separate tables. |
-| 19 AI & dashboard | ✅ strong | Owner cockpit, briefing, notifications, e-mail/WhatsApp, assistant with 10 permission-checked tools, drafts only, every call logged. |
+**Web screens:** `/login`, `/assistant`, `/settings/ai`, the app shell, the AI side panel and floating button, and 4 UI primitives (badge, button, input, modal).
 
-Also exists, beyond the brief: customer portal, report library with scheduled e-mails, print designer, backups, import wizard (STERP mappings), saved views.
+**Database (kept in full: 128 tables, grouped):**
+- **Auth/Admin:** Role, Permission, RolePermission, User, Session, PasswordResetToken, OtpCode, UserActivity, AuditLog, CompanySetting, NumberSeries, ApprovalRule, ApprovalDecision, FinancialYearClose
+- **CRM/Sales:** Customer, CustomerSite, CustomerContact, Lead, Activity, Quotation(+Line), SalesOrder(+Line) ← quotationId, ProformaInvoice(+Line) ← salesOrderId/quotationId, AdvanceAdjustment (PI → Invoice), PriceList(+Item), Tender, EmdLedger, ExportOrder, OrderMilestone
+- **Engineering/Make:** ProductCategory, Product, Bom, BomComponent, DrawingApproval, ProductionOrder ← salesOrderId, WorkOrder, MaterialIssue(+Line), FinishedGoodsReceipt, MaterialReservation, QualityInspection, InspectionTemplate, CalibrationRecord, CommissioningReport
+- **Purchase/Stores:** Vendor, VendorRating, VendorPriceHistory, PurchaseRequisition(+Line), RequestForQuotation, RfqLine, RfqVendor, VendorQuotation(+Line), PurchaseOrder(+Line), GoodsReceipt(+Line), SupplierBill(+Line) ← poId/grnId, GateInward(+Line), ReturnReceipt(+Line), Warehouse, InventoryItem, StockTransaction
+- **Rental:** RentalEquipment (already holds serial, ownership SOLD / COMPANY_RENTAL / COMPANY_STOCK, warranty, current customer, salesOrderId, productionOrderId), **MachineEvent** (timeline), RentalBooking, RentalAgreement, RentalHandover, RentalSiteLog, RentalSettlement, SiteLocation
+- **Service:** ServiceRequest ← equipmentId/amcContractId/engineerId, JobCard, AmcContract, AmcMachine, OilSample, OilTestResult, FeedbackTemplate/Question, ServiceFeedback
+- **Dispatch/Logistics:** DispatchChallan, Vehicle, Driver, TransportTrip
+- **Finance:** Invoice(+Line) ← salesOrderId/rentalBookingId, Payment, Expense, LedgerAccount, JournalEntry, JournalLine
+- **HR:** Department, Employee, LeaveRequest, AttendanceRecord
+- **Platform:** Notification(+Preference), Document, DocumentTemplate, BusinessEvent, AutomationRule/Execution, UserTask, FormDraft, UserFavourite, SavedListView, SavedReport, RecentSearch, UserDashboardPreference, HelpArticle, SmsLog, Project(+Milestone, +Task), CommercialContract, **ModuleRecord** (a generic JSON record used for a "123-module catalogue")
+- **AI:** AiConversation, AiMessage, AiUsageLog, AiDocumentAssist, AiSettings
 
-## 3. Keep / refactor / replace
+**Docs:** 63 files (registries, a 350-feature catalogue, form specs, test reports). Most describe the stripped modules, so they no longer match the code.
 
-**Keep, as-is:** the layering, auth/RBAC/field hiding, audit log, number-series locking, the sales-document engine (convert, links, chain strip, revisions, approvals), the tax engine, the stock ledger, accounts/journal, rental, service, the technician PWA, people/payroll, messaging, the PDF designer, the import framework, the AI framework, and the design system.
+## 4. Keep / refactor / replace
 
-**Refactor (structural):**
+**Keep**
+- The monorepo layout, NestJS + Next.js + Prisma + Postgres, JWT auth/RBAC, the audit service and the Swagger setup.
+- The **schema and all 16 migrations.** The schema is a good starting point and already models most documents in the brief: Quotation → SO → PI → AdvanceAdjustment → Invoice, GateInward, SupplierBill against PO+GRN, MaterialReservation, CommissioningReport, CalibrationRecord, OilTestResult, MachineEvent.
+- The AI module's structure (tools, permission checks, usage log, settings, side panel).
+- The seed (972 lines): the basis for the demo data.
 
-### 3.1 Machine serial backbone (most important)
-Today a machine's identity is split across `WorkOrder.serialNos[]`, `RentalMachine` and `CustomerEquipment(kind=SUMESH_MACHINE)`. A machine that is built, sold, bought back, rented and sold used would have up to three unlinked records.
+**Refactor**
+1. **Multi-company / GSTIN (missing):** there is no `Company` table, no `companyId` on any document, `NumberSeries` is unique by document type only, and the place of supply comes from the env var `COMPANY_STATE`. The fix is a `Company` table (2 rows: the Pvt Ltd and the older firm, which has a different PAN and so is a separate legal entity), `FinancialYear`, `companyId` on every transaction table, and `NumberSeries(companyId, docType, fyId)` with patterns such as `SP/TI/26-27/0001`. A migration backfills existing rows to the Pvt Ltd.
+2. **Money maths:** `gst.util.ts` uses `Number()` and `round2` floats. Replace it with `decimal.js` everywhere (the DB already uses `Decimal`). Two `Float` columns move to `Decimal`.
+3. **Machine backbone:** turn `RentalEquipment` into **`Machine`** (rename the table via a migration, keeping all data) so that every serial has one row, whether stock, rental fleet, sold or customer-owned. `MachineEvent` becomes the lifetime timeline, written by every module. JobCard, ProductionOrder, ServiceRequest, Invoice and CommissioningReport link via `machineId`.
+4. **Document framework:** add `DocumentLink(parentType, parentId, childType, childId)` for the parent/child chain on every document, a shared status machine (Draft → Submitted → Approved → Closed / Cancelled), cancel-with-reason that reverses stock and ledger postings, and attachments via `Document`.
+5. **AI provider:** the brief requires the **Anthropic Claude API**. Add a Claude provider (tool-calling, key from env, server-only) and make it the default. Keep the provider interface.
+6. **Docs:** move the 63 legacy docs to `docs/legacy/`. Rewrite `README.md` and `AGENTS.md`. `AGENTS.md` currently says "do not rebuild modules / preserve the 123-module catalogue", which contradicts this rebuild.
 
-**Proposal:**
-- A new `Machine` table, one row per serial.
-- `RentalMachine.machineId` and `CustomerEquipment.machineId` become foreign keys, and those tables stay as role-specific extensions.
-- A `MachineEvent` table: an append-only timeline written by every service.
-- One job card per serial.
-- **The migration backfills `Machine` from all three sources and matches duplicates by serial.** Nothing is dropped.
+**Replace**
+- `ModuleRecord` (generic JSON records): use real typed tables. The table and its data stay until you confirm they can be archived.
 
-Customer transformers stay in `CustomerEquipment`, because they are not Sumesh machines.
+**Add to the web app (needs your OK):**
+- `@tanstack/react-table` + `@tanstack/react-virtual` for dense lists
+- `react-hook-form` + `zod` for forms and the item grid
+- `cmdk` for the Ctrl+K palette
+- `decimal.js`
+- On the API side, `@anthropic-ai/sdk`
 
-### 3.2 Multi-company / multi-GSTIN
-`User.companyId` ties each login to one company. The two GSTINs have **different PANs**: ABACS2821F is the Pvt Ltd, and AHLPS7551A is an individual's PAN, i.e. a proprietorship. That makes them two legal entities with separate books, so they should be **two `Company` rows**, not two branches.
+These are libraries inside your existing stack, not a stack change.
 
-**Proposal:**
-- A `UserCompany` table (user, company, role).
-- A company switcher in the existing working-context cookie (next to branch and FY).
-- Company-scoped number series with formats such as `SP/TI/26-27/0001`.
-- A letterhead per company.
+## 5. Reuse from `Sumeshpet` (strongly recommended)
+Your other repo `Sumeshpet` (Next.js + Prisma, 165 passing unit tests) has **pure, database-free TypeScript domain logic** that can be ported into a new `packages/domain` with its tests:
+- GST split and document totals
+- Conversion balances (no quantity converted twice)
+- Approval rule matching
+- Rental pro-rata billing with `billedUpTo`
+- Availability clashes
+- Oil test verdicts and trends
+- AMC schedule
+- SLA
+- Weighted-average stock and the negative-stock check
+- 3-way match and TDS
+- Chart of accounts and posting rules
+- E-invoice payload and EWB validity
+- GSTR-1/3B builder
+- Tally XML
+- Bank-reco matching
+- FY/number-series and Indian formatting
 
-### 3.3 UI towards ST-ERP habits
-Keep the design system, which already has a left rail, list → form, dense tables, a keyboard line grid and Ctrl+K. Add:
-- A global F-key map: F2 save, F3 new, F9 convert, Alt+row add.
-- ST-ERP module names in the menu (Sales, Purchase, Stores, Production, QC, Dispatch, Accounts…) instead of Sell/Buy/Make/Money.
+This saves an estimated 25–30% of the work and brings tested business rules with it. Only the pure logic moves, not its UI or server code.
 
-**Replace:** nothing wholesale.
+## 6. Data to migrate
+- **This repo's database:** I have no access to any database you run. If one holds real data, every change ships as an additive Prisma migration with a backfill (companyId → Pvt Ltd, RentalEquipment → Machine, NumberSeries keys), is tested on a copy first, and nothing is dropped.
+- **ST-ERP exports and `Sumeshpet` data:** import tools in Phase 10 (Excel/CSV templates, dry run, error report) for items, customers, vendors, machines/serials, opening stock, open SOs/POs, outstanding balances, active rentals and AMC contracts.
 
-## 4. Data to migrate
-- If `Sumeshpet` is **live with real data** (Vercel + hosted Postgres), every change ships as a Prisma migration with a backfill. That covers machines from three tables and companies/users into `UserCompany`. No data is dropped, and each migration is tested against a copy of the database first.
-- If it holds **demo data only**, the same migrations run and the seed is updated.
-- ST-ERP data arrives through the import wizard. Missing templates to add: machines/serials, open SOs/POs, active rentals and AMC contracts. Items, customers, vendors, opening stock and bill-wise outstanding already exist.
+## 7. Target folder structure
+```
+apps/api/src/
+  core/          documents (status machine, convert-to, links, cancel/reverse), numbering, approvals,
+                 audit, attachments, pdf (letterhead per company), search, company-context
+  modules/
+    masters/  crm/  sales/  engineering/  mrp/  purchase/  stores/  production/  qc/
+    bill-passing/  dispatch/  billing/  rental/  service/  machines/  costing/  finance/
+    statutory/  hr/  dashboard/  notifications/  ai/  import/
+  integrations/  einvoice (sandbox|gsp), gstin-lookup, indiamart, whatsapp, email
+  jobs/          scheduled jobs (rent invoicing, AMC, reminders, alerts)
+packages/
+  database/      Prisma schema, migrations, seed (per-lane demo chains)
+  domain/        pure business rules + Vitest (ported/extended from Sumeshpet)
+apps/web/src/
+  app/(app)/<module>/<doc>/            list → [id] form (ST-ERP pattern)
+  components/erp/  DocumentList, DocumentForm, LineGrid, ChainStrip, StatusPill,
+                   ConvertMenu, AttachmentPanel, ApprovalBar, CommandPalette, FKeyProvider
+  app/(mobile)/engineer/               service-engineer screens
+```
 
-## 5. Target schema changes (additions to the 102 existing tables)
-
-| Table / change | Purpose |
+## 8. Schema changes (on top of the 128 existing tables)
+| Change | Relations |
 |---|---|
-| `UserCompany` (userId, companyId, roleId, isDefault) | multi-company access |
-| `Company`: `einvoiceApplicable`, `docPrefix` | IRN rule, `SP/…` prefixes |
-| `Machine` (serialNo unique, itemId/model, capacityLph, yearOfMfg, ownership STOCK / FLEET / CUSTOMER / SCRAPPED, status, locationId, customerId, siteAddressId, workOrderId, warrantyStart/End, amcContractId, qrToken) | backbone |
-| `MachineEvent` (machineId, at, kind, docType, docId, summary, amount) | lifetime timeline, revenue/cost per machine |
-| `RentalMachine.machineId`, `CustomerEquipment.machineId`, `ProductionJobCard.machineId` | links |
-| `StockReservation` (item, location, qty, salesDocId / workOrderId) | MRP reservation |
-| `PurchaseDoc` docType `DN`, `revision` on PO | purchase debit note, PO amendment |
-| `GateEntry` + lines | gate entry before GRN |
-| `StockDoc` docType `JW_OUT` / `JW_IN` | job-work challans → ITC-04 |
-| `FatReport` (machineId, readings vs limits, result) | FAT → auto test certificate + warranty card |
-| `WarrantyCard` | printable, linked to Machine |
-| `CalibrationInstrument`, `CalibrationRecord` | calibration register |
-| `ReworkNote` | production rework |
-| `InstallationReport` | sets Machine warranty start |
-| SalesDoc: docType `DN` (sales debit note), `billingType` MACHINE / USED_MACHINE / SPARES / RENT / DAMAGE / SERVICE / AMC, conversion SO → PI, PI-advance link on Receipt | billing gaps |
-| `InboundLead` (source, rawPayload, dedupeKey, leadId) | IndiaMART / portal import |
-| `Setting` keys: 3-way-match tolerance, negative stock, credit warn/block | configurable rules |
+| **Company** (legalName, gstin, pan, stateCode, address, einvoiceApplicable, docPrefix, letterhead) | 1 → many on every transaction table |
+| **UserCompany** (userId, companyId, roleId, isDefault) | User ↔ Company |
+| **FinancialYear** (companyId, code `26-27`, start, end, isCurrent) | NumberSeries, documents |
+| NumberSeries: + companyId, fyId, pattern; unique(companyId, documentType, fyId) | |
+| `companyId` + `fyId` on Quotation, SalesOrder, PI, Invoice, PO, GRN, SupplierBill, Payment, JournalEntry, StockTransaction, RentalAgreement, ServiceRequest, … | backfilled to the Pvt Ltd |
+| RentalEquipment → **Machine** (+ ownership STOCK / FLEET / CUSTOMER / SOLD / SCRAPPED, modelProductId, capacityLph, yearOfMfg, amcContractId, warrantyStart/End) | MachineEvent, JobCard, ProductionOrder, ServiceRequest, Invoice, CommissioningReport, OilSample |
+| **DocumentLink** (parentType/Id → childType/Id) | generic chain for every document |
+| **Enquiry** (leadId, type NEW / USED / RENTAL / SERVICE, capacity, site) + Lead lost reason | Lead → Enquiry → Quotation |
+| Quotation: format NEW / USED / SPARES, revision R0/R1, techSpec JSON | |
+| PurchaseOrder: revision (amendment), type NORMAL / JOB_WORK | |
+| **JobWorkChallan** (+Line) out/in | → ITC-04 |
+| **GatePass** (returnable / non-returnable) | |
+| **FatReport** (machineId, vacuum, flow, outlet BDV/PPM vs limits) → **TestCertificate**, **WarrantyCard** | Machine |
+| **ReworkNote**, ProductionStage schedule (planned vs actual) | JobCard / ProductionOrder |
+| **DebitNote / CreditNote** (sales and purchase) | Invoice / SupplierBill |
+| Invoice: billingType MACHINE / USED / SPARES / RENT / DAMAGE / SERVICE / AMC; irn, ackNo, ackDate, signedQr, ewbNo | Company (IRN rule) |
+| **SecurityDeposit** (receipt → refund/adjust, liability ledger), **ReturnInspection** (checklist + photos) | RentalAgreement |
+| **ServiceQuotation**, ServiceVisit (signature, photos), engineer van Warehouse per engineer, filtration billing basis (per litre / day / lump sum) | ServiceRequest |
+| **InboundLead** (source, raw payload, dedupe key) | Lead |
+| **EinvoiceLog**, **EwayBillLog** | Invoice |
+| Settings: 3-way tolerance, negative stock, credit check warn/block | CompanySetting |
 
-## 6. Route additions (existing routes kept)
-`/masters/machines` · `/machines/[serial]` (timeline, also opened by QR) · `/sell/pipeline` · `/stores/gate-entry` · `/stores/job-work` · `/make/fat` · `/make/rework` · `/qc/calibration` · `/dispatch/installations` · `/money/debit-notes` · `/buy/debit-notes` · `/statutory/itc04` · `/statutory/einvoice-log` · `/statutory/ewb-log`
+## 9. Route map (web)
+`/masters/{companies,items,customers,vendors,machines,boms,terms,users,roles,warehouses,number-series}` ·
+`/crm/{leads,enquiries,pipeline,activities}` · `/sales/{quotations,customer-pos,sales-orders,proforma,receipts}` ·
+`/engineering/{order-boms,ecn}` · `/mrp/{shortage,reservations,indents}` ·
+`/purchase/{rfqs,comparison,purchase-orders,job-work-po}` ·
+`/stores/{gate-entry,grn,issues,returns,gate-pass,job-work,transfers,ledger}` ·
+`/production/{job-cards,schedule,rework}` · `/qc/{incoming,in-process,fat,certificates,calibration}` ·
+`/bills/{purchase-bills,debit-notes}` · `/dispatch/{packing,challans,eway,installations}` ·
+`/billing/{invoices,credit-notes,debit-notes}` ·
+`/rental/{enquiries,quotations,agreements,deposits,challans,returns,inspections,fleet,calendar,billing-run}` ·
+`/service/{tickets,quotations,schedule,visits,oil-tests,amc}` · `/engineer` (mobile) ·
+`/machines/[serial]` · `/costing/{jobs,rental-pnl,service}` ·
+`/finance/{receipts,payments,journal,ledgers,ageing,bank-reco,tds,expenses,tally}` ·
+`/statutory/{gstr1,gstr3b,einvoice-log,ewb-log,itc04,tds}` · `/hr/{employees,attendance,payroll-inputs}` ·
+`/dashboard` · `/approvals` · `/notifications` · `/assistant` · `/settings/*` · `/import`
 
-## 7. Phase plan (re-sequenced as gap phases)
-Your 10 phases are kept, but each one becomes "verify what exists against the brief, then build the gaps". A session is one focused working block ending with a commit, a demo and test notes.
+API: `/api/<module>/<doc>` with standard verbs plus `POST …/:id/{submit,approve,cancel,convert}` and `GET …/:id/links`.
+
+## 10. Phases and estimates
+One session is one focused working block that ends with a commit, a demo seed, tests and a "what was built / how to test / gaps" note.
 
 | # | Scope | Estimate |
 |---|---|---|
-| 1 | Multi-company (`UserCompany`, switcher, per-company series and letterhead); Machine master + backfill + `MachineEvent`; F-key map; ST-ERP menu names | 2–3 sessions |
-| 2 | SO → PI, block a second PI on a fully invoiced SO; advance receipt against PI with auto-adjustment on the TI; quotation formats (new / used / spares); enquiry pipeline; follow-up nudges; IndiaMART lead import + de-duplication | 2 |
-| 3 | BOM-from-past-job suggestion, stock reservation, PO amendment, job-work PO + challans, gate entry, purchase debit note, configurable tolerance, best-vendor suggestion | 3 |
-| 4 | Job card per serial, rework, FAT → test certificate + warranty card, calibration, installation report → warranty, TI billing types, sales debit note, IRN-before-final-print check | 3 |
-| 5 | Rental: check every brief rule; rental quotation, deposit receipt/refund documents, "no invoice this cycle" flag, Machine links | 1–2 |
-| 6 | Service: service quotation, chargeable-while-covered approval, van stock, per-litre / per-day / lump-sum billing, oil trend → draft service quote | 2 |
-| 7 | Machine timeline on `Machine`, rental P&L and service job cost, ITC-04, e-invoice/EWB logs, HR check | 2 |
-| 8 | Remaining smart features, daily digest, worker hosting | 1–2 |
-| 9 | AI: new tools (stock, job-cost explanation, returns this week, full machine history, draft service quote, draft payment reminder) | 1 |
-| 10 | New import templates, rule tests, performance, deployment notes | 2 |
+| 1 | Foundation: Company/GSTIN, FY, number series per company+FY, company switcher, decimal money, Machine + timeline, document framework (status, convert, links, cancel/reverse, attachments, PDF letterhead), masters CRUD + Excel import/export, list/form/grid components, F-keys, Ctrl+K, `packages/domain` | 4–5 |
+| 2 | Sales & CRM: lead (dedupe, score) → enquiry → follow-ups → quotation (revisions, formats) → CPO → SO → PI → advance receipt; pipeline Kanban; approvals; credit check | 3 |
+| 3 | Engineering, MRP, Purchase, Stores, Bill passing (3-way match + tolerance, debit note) | 4–5 |
+| 4 | Production, QC (FAT → TC + warranty card), Dispatch, TI types, CN/DN, e-invoice + EWB sandbox adapters, advance adjustment | 4 |
+| 5 | Rental + auto rent invoicing | 2–3 |
+| 6 | Service + mobile engineer screens + oil tests + AMC | 3 |
+| 7 | Machine timeline, Costing, Finance, Statutory, HR basics | 3–4 |
+| 8 | Smart features, notifications, WhatsApp/email, dashboard | 2–3 |
+| 9 | AI assistant on Claude (tool-calling, drafts only) | 1–2 |
+| 10 | Migration tools, testing, performance, deployment notes | 2 |
+| | **Total** | **≈ 28–34 sessions** (≈ 20–24 if the Sumeshpet logic is ported) |
 
-Each phase adds unit tests for its rules: 3-way match, advance adjustment, rent auto-billing, warranty check, stock validation. Each phase also adds a Playwright flow and demo seed data.
-
-## 8. Decisions needed before Phase 1
-1. **Codebase and repo:** evolve `Sumeshpet`, and where should the work live? (a) in the `Sumeshpet` repo on a new branch, or (b) copy `Sumeshpet` with its history into the empty `spok` repo and continue there.
-2. **Live data?** Does the Vercel deployment hold real data? That decides how cautious the migrations must be.
-3. **Shared masters across the two GSTINs?** Should customers, items, vendors and machines be shared by both companies (with documents and books kept separate), or fully separate per company? Shared is recommended, but it is a bigger schema change because masters are company-scoped today.
-4. **Sales order sequence:** the brief says SO → PI, the current app does QTN → PI → SO. Should both paths stay allowed? Recommended: yes.
-5. **Menu names:** switch to ST-ERP names (Sales / Purchase / Stores / Production / QC / Dispatch / Accounts)?
-6. **Branch name:** this session can only push to `claude/tender-lovelace-3z3s2d`, so `rebuild/v2` cannot be used. Is that branch acceptable?
+## 11. Decisions needed before Phase 1
+1. **Base codebase:** build v2 on **`spok`** (this audit: NestJS + Next.js, schema kept, modules rebuilt) and port the logic from `Sumeshpet`? Or continue `Sumeshpet`, which is nearly complete? My recommendation: **`spok` + port the logic**, since `spok` is the codebase you prepared for this rebuild.
+2. **Live data:** does any running database use this schema with real data?
+3. **The stripped module code:** is it somewhere I can read (another repo or branch)? Its UI and services could be reused.
+4. **Shared masters across the two GSTINs:** share customers, items, vendors and machines between both companies (recommended), with documents and books kept per company?
+5. **New libraries:** OK to add TanStack Table, react-hook-form, zod, cmdk, decimal.js and `@anthropic-ai/sdk`?
+6. **Branch name:** `claude/tender-lovelace-3z3s2d` instead of `rebuild/v2`?
