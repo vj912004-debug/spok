@@ -333,7 +333,7 @@ async function main() {
     {
       customerCode: 'CUST-0001',
       companyName: 'Gujarat Power Transmission Ltd.',
-      gstin: '24AABCG1234A1Z5',
+      gstin: '24AABCG1234A1ZJ',
       billingAddress: 'GIDC Estate, Makarpura',
       billingCity: 'Vadodara',
       billingState: 'Gujarat',
@@ -347,7 +347,7 @@ async function main() {
     {
       customerCode: 'CUST-0002',
       companyName: 'Reliance Infrastructure Services',
-      gstin: '24AABCR5678B1Z2',
+      gstin: '24AABCR5678B1ZI',
       billingAddress: 'Refinery Complex',
       billingCity: 'Jamnagar',
       billingState: 'Gujarat',
@@ -361,7 +361,7 @@ async function main() {
     {
       customerCode: 'CUST-0003',
       companyName: 'Western India Transformers Pvt. Ltd.',
-      gstin: '24AABCW9012C1Z9',
+      gstin: '24AABCW9012C1ZR',
       billingAddress: 'Industrial Area, Waghodia',
       billingCity: 'Vadodara',
       billingState: 'Gujarat',
@@ -1000,6 +1000,8 @@ async function main() {
     });
   }
 
+  await seedV2(adminUserId());
+
   console.log('Seed complete.');
   console.log('Login: admin@sumeshpetroleum.com / Admin@123');
   console.log('Login: rahul.sharma@sumeshpetroleum.com / Sales@123');
@@ -1014,3 +1016,131 @@ main()
   .finally(async () => {
     await prisma.$disconnect();
   });
+
+const LEGACY_DOC_TABLES = ['Lead', 'Quotation', 'SalesOrder', 'ProformaInvoice', 'Invoice', 'Payment', 'Expense', 'JournalEntry', 'PurchaseRequisition', 'RequestForQuotation', 'PurchaseOrder', 'GoodsReceipt', 'SupplierBill', 'GateInward', 'ReturnReceipt', 'MaterialIssue', 'FinishedGoodsReceipt', 'StockTransaction', 'ProductionOrder', 'WorkOrder', 'QualityInspection', 'RentalBooking', 'RentalAgreement', 'RentalSettlement', 'ServiceRequest', 'JobCard', 'AmcContract', 'DispatchChallan', 'CommissioningReport', 'Tender', 'OilSample', 'ExportOrder', 'CommercialContract', 'EmdLedger', 'VendorQuotation'] as const;
+
+/** Admin user id for created-by fields (looked up lazily). */
+function adminUserId() {
+  return prisma.user.findUniqueOrThrow({ where: { email: 'admin@sumeshpetroleum.com' }, select: { id: true } }).then((u) => u.id);
+}
+
+/**
+ * v2 demo data: stores of every kind, terms templates, approval rules for the
+ * document engine, customer sites and a machine register (rental fleet + sold).
+ * Idempotent: safe to run again.
+ */
+async function seedV2(adminIdP: Promise<string>) {
+  const adminId = await adminIdP;
+
+  // Company access: every staff user works in the Pvt Ltd; directors and super admins also in the firm.
+  // (The migration does this for databases that already had users; a fresh install gets it here.)
+  await prisma.$executeRawUnsafe(`INSERT INTO "UserCompany" ("id","userId","companyId","isDefault","createdAt")
+    SELECT 'uc_' || u."id" || '_sp', u."id", 'co_sp_pvt', true, now() FROM "User" u WHERE u."customerId" IS NULL
+    ON CONFLICT ("userId","companyId") DO NOTHING`);
+  await prisma.$executeRawUnsafe(`INSERT INTO "UserCompany" ("id","userId","companyId","isDefault","createdAt")
+    SELECT 'uc_' || u."id" || '_spf', u."id", 'co_sp_firm', false, now() FROM "User" u JOIN "Role" r ON r."id" = u."roleId"
+    WHERE r."code" IN ('SUPER_ADMIN','DIRECTOR','ACCOUNTS_MANAGER') AND u."customerId" IS NULL
+    ON CONFLICT ("userId","companyId") DO NOTHING`);
+  // Legacy demo documents belong to the Pvt Ltd.
+  for (const t of LEGACY_DOC_TABLES) {
+    await prisma.$executeRawUnsafe(`UPDATE "${t}" SET "companyId" = 'co_sp_pvt' WHERE "companyId" IS NULL`);
+  }
+  const stores = [
+    ['WH-VAD', 'Vadodara Main Store', 'MAIN', 'Plot 226–227, GIDC Makarpura'],
+    ['WH-RAW', 'Raw Material Store', 'RAW', 'Plot 226, bay 1'],
+    ['WH-WIP', 'Shop Floor (WIP)', 'WIP', 'Plot 227, assembly bay'],
+    ['WH-FG', 'Finished Goods', 'FG', 'Plot 227, dispatch bay'],
+    ['WH-YARD', 'Rental Yard', 'RENTAL_YARD', 'Plot 227, rear yard'],
+    ['WH-REJ', 'Rejection Store', 'REJECTION', 'Plot 226, QC cage'],
+    ['WH-JW', 'At Job-workers', 'JOBWORK', 'Virtual — material at sub-contractors'],
+    ['WH-SCRAP', 'Scrap', 'SCRAP', 'Plot 226, scrap yard'],
+  ] as const;
+  for (const [code, name, kind, location] of stores) {
+    await prisma.warehouse.upsert({ where: { code }, update: { kind }, create: { code, name, kind, location, isActive: true } });
+  }
+  const yard = await prisma.warehouse.findUniqueOrThrow({ where: { code: 'WH-YARD' } });
+
+  const terms: [string, string, string, string][] = [
+    ['QTN-STD', 'Quotation — standard', 'QTN', [
+      '1. Prices are ex-works Vadodara. Packing, freight and insurance extra unless stated.',
+      '2. GST extra as applicable at the time of invoicing.',
+      '3. Payment: 30% advance with order, balance against proforma before dispatch.',
+      '4. Delivery: as stated, from receipt of techno-commercially clear order and advance.',
+      '5. Warranty: 12 months from commissioning or 18 months from dispatch, whichever is earlier.',
+      '6. Validity: 30 days from the date of this quotation.',
+      '7. Subject to Vadodara jurisdiction.',
+    ].join('\n')],
+    ['SO-STD', 'Sales order — standard', 'SO', 'As per our quotation and your purchase order. Delivery and payment as agreed above. Subject to Vadodara jurisdiction.'],
+    ['PO-STD', 'Purchase order — standard', 'PO', [
+      '1. Material must match the specification and drawing revision on this order.',
+      '2. Test certificate required with every supply.',
+      '3. Bills must quote this PO number; quantities beyond the PO will not be accepted.',
+      '4. Payment within the agreed credit period after acceptance at our stores.',
+    ].join('\n')],
+    ['TI-STD', 'Tax invoice — standard', 'TI', 'Interest @18% p.a. on payments beyond the due date. Goods once sold will not be taken back. Subject to Vadodara jurisdiction.'],
+    ['RQ-STD', 'Rental — standard', 'RQ', [
+      '1. Rent is charged from the date of dispatch to the date the machine is back at our yard.',
+      '2. Rent is billed monthly in advance. Minimum rental period: one month.',
+      '3. Refundable security deposit payable before dispatch.',
+      '4. Transport both ways, operator, power and consumables in the customer\'s scope unless stated.',
+      '5. Any damage beyond normal wear is charged at actuals.',
+    ].join('\n')],
+    ['SQ-STD', 'Service quotation — standard', 'SQ', 'Engineer charges per day plus travel and lodging at actuals. Spares billed extra. GST extra.'],
+  ];
+  for (const [code, name, docType, body] of terms) {
+    await prisma.termsTemplate.upsert({ where: { code }, update: {}, create: { code, name, docType, body, isDefault: true, isActive: true } });
+  }
+
+  // approval rules on the v2 document codes
+  const rules = [
+    { code: 'V2_QTN_DISC', name: 'Quotation discount above 10%', documentType: 'QTN', field: 'maxDiscountPct', threshold: 10, roles: ['SALES_MANAGER', 'DIRECTOR'] },
+    { code: 'V2_QTN_VALUE', name: 'Quotation above ₹50 lakh', documentType: 'QTN', field: 'grandTotal', threshold: 5000000, roles: ['DIRECTOR'] },
+    { code: 'V2_PO_VALUE', name: 'Purchase order above ₹5 lakh', documentType: 'PO', field: 'grandTotal', threshold: 500000, roles: ['PURCHASE_MANAGER', 'DIRECTOR'] },
+    { code: 'V2_PB_VALUE', name: 'Purchase bill above ₹5 lakh', documentType: 'PB', field: 'grandTotal', threshold: 500000, roles: ['ACCOUNTS_MANAGER', 'DIRECTOR'] },
+  ];
+  for (const r of rules) {
+    await prisma.approvalRule.upsert({
+      where: { code: r.code }, update: {},
+      create: { code: r.code, name: r.name, documentType: r.documentType, field: r.field, operator: 'GTE', threshold: r.threshold, approverRoleCodes: r.roles, preventSelfApproval: true, enabled: true },
+    });
+  }
+
+  // customer sites (place of supply comes from the site state)
+  const gptl = await prisma.customer.findFirst({ where: { customerCode: 'CUST-0001' } });
+  if (gptl && !(await prisma.customerSite.count({ where: { customerId: gptl.id } }))) {
+    await prisma.customerSite.createMany({ data: [
+      { customerId: gptl.id, code: 'KOS', name: '220 kV Kosamba substation', address: 'Kosamba, Surat', city: 'Kosamba', state: 'Gujarat', pincode: '394120', isPrimary: true },
+      { customerId: gptl.id, code: 'JAM', name: '400 kV Jambuva substation', address: 'Jambuva, Vadodara', city: 'Vadodara', state: 'Gujarat', pincode: '390019' },
+    ] });
+  }
+  const witl = await prisma.customer.findFirst({ where: { customerCode: 'CUST-0003' } });
+
+  // machine register: legacy ownership values → v2 values
+  await prisma.machine.updateMany({ where: { ownershipType: 'COMPANY_RENTAL' }, data: { ownershipType: 'RENTAL_FLEET' } });
+  const fg = await prisma.product.findFirst({ where: { productCode: 'PRD-0001' } });
+  const machines = [
+    { serialNumber: 'SP-OFM-6K-2401', name: 'Transformer oil filtration machine 6000 LPH', capacityLph: 6000, yearOfMfg: 2024, ownershipType: 'RENTAL_FLEET', status: 'AVAILABLE', warehouseId: yard.id, monthlyRate: 185000, dailyRate: 7500, securityDeposit: 300000 },
+    { serialNumber: 'SP-OFM-6K-2402', name: 'Transformer oil filtration machine 6000 LPH', capacityLph: 6000, yearOfMfg: 2024, ownershipType: 'RENTAL_FLEET', status: 'AVAILABLE', warehouseId: yard.id, monthlyRate: 185000, dailyRate: 7500, securityDeposit: 300000 },
+    { serialNumber: 'SP-OFM-4K-2307', name: 'Transformer oil filtration machine 4000 LPH', capacityLph: 4000, yearOfMfg: 2023, ownershipType: 'RENTAL_FLEET', status: 'UNDER_MAINTENANCE', warehouseId: yard.id, monthlyRate: 140000, dailyRate: 5800, securityDeposit: 250000 },
+    { serialNumber: 'SP-OFM-6K-2511', name: 'Transformer oil filtration machine 6000 LPH', capacityLph: 6000, yearOfMfg: 2025, ownershipType: 'SOLD', status: 'SOLD_INSTALLED', customerId: gptl?.id, site: '220 kV Kosamba substation', installed: '2025-08-12', warrantyEnd: '2026-08-11' },
+    { serialNumber: 'SP-OFM-2K-2604', name: 'Oil filtration machine 2000 LPH', capacityLph: 2000, yearOfMfg: 2026, ownershipType: 'SOLD', status: 'SOLD_INSTALLED', customerId: witl?.id, site: 'Makarpura works', installed: '2026-06-02', warrantyEnd: '2027-06-01' },
+  ];
+  let n = await prisma.machine.count();
+  for (const m of machines) {
+    if (await prisma.machine.findFirst({ where: { serialNumber: m.serialNumber } })) continue;
+    let code: string;
+    do { n++; code = `EQP-${String(n).padStart(4, '0')}`; } while (await prisma.machine.findUnique({ where: { equipmentCode: code } }));
+    const created = await prisma.machine.create({ data: {
+      equipmentCode: code, serialNumber: m.serialNumber, name: m.name, capacityLph: m.capacityLph, capacity: String(m.capacityLph), capacityUnit: 'LPH', yearOfMfg: m.yearOfMfg,
+      manufacturer: 'Sumesh Petroleum', ownershipType: m.ownershipType, status: m.status as never, productId: fg?.id ?? null, warehouseId: m.warehouseId ?? null,
+      monthlyRate: m.monthlyRate ?? 0, dailyRate: m.dailyRate ?? 0, securityDeposit: m.securityDeposit ?? 0,
+      currentCustomerId: m.customerId ?? null, currentSiteName: m.site ?? null,
+      installedAt: m.installed ? new Date(m.installed) : null, warrantyStart: m.installed ? new Date(m.installed) : null, warrantyEnd: m.warrantyEnd ? new Date(m.warrantyEnd) : null, warrantyMonths: m.installed ? 12 : null,
+    } });
+    await prisma.machineEvent.create({ data: { equipmentId: created.id, eventType: 'REGISTERED', title: `Machine ${m.serialNumber} registered`, actorId: adminId } });
+    if (m.installed) await prisma.machineEvent.create({ data: { equipmentId: created.id, eventType: 'INSTALLED', title: `Installed at ${m.site}`, occurredAt: new Date(m.installed), actorId: adminId } });
+  }
+  // keep the legacy code series ahead of the register
+  const max = await prisma.machine.count();
+  await prisma.numberSeries.upsert({ where: { documentType: 'EQUIPMENT' }, update: {}, create: { documentType: 'EQUIPMENT', prefix: 'EQP', yearPrefix: false, nextNumber: max + 1, padLength: 4 } });
+}

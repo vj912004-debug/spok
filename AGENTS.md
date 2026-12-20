@@ -1,55 +1,48 @@
-# AGENTS.md — Sumesh Petroleum ERP
+# AGENTS.md — Sumesh Petroleum ERP + CRM (v2)
 
 ## Product
 
-Industrial ERP/CRM for Manufacturing, Service, and Rental. Monorepo: `apps/web` (Next.js), `apps/api` (NestJS), `packages/database` (Prisma/Postgres).
+ERP + CRM for Sumesh Petroleum Pvt Ltd (GSTIN 24ABACS2821F1ZT) and the older proprietary firm
+(GSTIN 24AHLPS7551A1ZC): manufacturing, rental and service of transformer-oil filtration machines.
+Monorepo: `apps/web` (Next.js), `apps/api` (NestJS), `packages/database` (Prisma/Postgres), `packages/domain`
+(pure business rules shared by API and web). The plan and decisions are in `docs/PHASE0_AUDIT.md`; what each
+phase delivered is in `docs/BUILD_REPORT.md`. Pre-v2 documents are in `docs/legacy/` (history only).
+
+## How the system is built
+
+- **One document engine.** Every transaction (lead … tax invoice, rental, service, vouchers) is a `Doc` header +
+  `DocLine` grid. `packages/domain/src/doc-types.ts` (codes, prefixes, routes), `doc-forms.ts` (fields, grid,
+  tax, stock sign) and `conversions.ts` (Convert to…) define them. `apps/api/src/core/doc-engine.service.ts`
+  does numbering, status, approvals, convert, cancel/reverse, stock; modules add rules through engine hooks.
+- **Masters** (customers, vendors, items, machines, stores) are shared by both companies and defined in
+  `packages/domain/src/master-forms.ts`. Documents, number series and books are per company.
+- **The web screens are generic**: `/[...slug]` renders any document or master list/record from the registries.
+  Add special screens only where a generic one cannot do the job.
+- Legacy per-type tables (Quotation, SalesOrder, Invoice…) are kept as an archive; Phase 10 imports them.
 
 ## Rules for agents
 
-1. **Do not rebuild** working modules. Extend existing routes, forms, and APIs.
-2. Preserve the 123-module catalog and permissions model.
-3. AI assists only: never invent GST, stock, or money; never bypass approvals.
-4. Prefer live Nest endpoints over parallel mock backends (no IndexedDB mock ERP).
-5. Track all **350** smart-brief IDs in `docs/*_REGISTRY.md` + `FEATURE_MODULE_MAPPING.md`.
-6. After UI changes affecting icons/layout, avoid global `svg { height: auto }` (breaks Lucide).
-7. Login for local QA: `admin@sumeshpetroleum.com` / `Admin@123` (dev only). Sales: `rahul.sharma@sumeshpetroleum.com` / `Sales@123`. Customer portal: `portal@gptl.example.com` / `Portal@123` (after seed).
-8. Follow `.cursor/rules/*.mdc` and `docs/MASTER_REQUIREMENTS.md`.
+1. Money and quantities are `Decimal` (decimal.js / Prisma Decimal) — never JS floats. Indian formatting
+   (₹1,00,000), dates DD-MM-YYYY on screen, FY April–March.
+2. Every schema change is a Prisma migration. Never drop tables or data silently.
+3. Documents are cancelled with a reason, never deleted. Cancelling reverses stock and ledger.
+4. Business rules live in `packages/domain` (pure, unit-tested) or in engine hooks — not in controllers or React.
+5. Permissions are `module:action` codes; the module of a document type is its `module` in `doc-types.ts`.
+6. AI assists only: drafts documents, never posts, approves, cancels or sends; respects the user's permissions;
+   every request is logged. The Claude API key stays on the server.
+7. After UI changes affecting icons/layout, avoid global `svg { height: auto }` (breaks Lucide).
+8. Local QA logins (after seed): `admin@sumeshpetroleum.com` / `Admin@123`; sales `rahul.sharma@sumeshpetroleum.com` /
+   `Sales@123`; customer portal `portal@gptl.example.com` / `Portal@123`. Dev only.
 
-## Key smart surfaces
-
-| Surface | Path |
-|---------|------|
-| Command palette | ⌘K |
-| Quick create | Topbar + |
-| Executive | `/executive` |
-| Workspace | `/workspace` |
-| Priorities | `/priorities` |
-| Approvals | `/approvals` |
-| Automations | `/automations` |
-| Intelligence | `/intelligence` |
-| Risk radar | `/risk-radar` |
-| Doc intelligence | `/document-intelligence` |
-| Gate | `/gate` |
-| Exceptions | `/exceptions` |
-| Challans | `/challans` |
-| AI settings | `/settings/ai` |
-| Insights | `/insights` |
-
-## Conversion APIs already live
-
-- `POST /leads/:id/convert` · `POST /leads/:id/convert-quotation`
-- `POST /quotations/:id/send|approve|reject|convert|revise`
-- SO → MO / invoice / challan / service / rental
-- PR → RFQ / PO; vendor quote → PO; PO → GRN → QC
-- MO shortages → PR; MO → issue materials; MO → final QC → dispatch
-- Ticket → work order / job card → report / service invoice
-- Rental quote → contract → reserve → pre-dispatch; rental → challan / bill / settle
-- Job work outward / inward (dispatch)
-- Invoice → payment allocation
-
-## Regen registries
+## Commands
 
 ```bash
-python3 scripts/generate-feature-registries.py
-python3 scripts/smoke-erp.py http://127.0.0.1:4000/api
+npm run build                         # domain → database → api → web
+npm test                              # domain + api unit tests
+npm run db:migrate && npm run db:seed # local database
+python3 scripts/smoke-v2.py http://127.0.0.1:4000/api   # end-to-end API smoke test (API must be running)
 ```
+
+## Keyboard (ST-ERP style)
+
+F2 save · F3 new · F9 convert · Esc back · Ctrl/⌘+K search anything · Ctrl/⌘+P print.

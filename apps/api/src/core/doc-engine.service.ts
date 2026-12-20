@@ -446,8 +446,9 @@ export class DocEngineService {
         await tx.approvalDecision.updateMany({ where: { documentType: type, documentId: id, decision: 'PENDING' }, data: { decision: 'APPROVED', decidedById: ctx.user.id, decidedAt: new Date() } });
       }
       if (action === 'reject') {
-        if (!body.comment || body.comment.trim().length < 3) throw new BusinessError('Say why you are rejecting it.');
-        await tx.approvalDecision.updateMany({ where: { documentType: type, documentId: id, decision: 'PENDING' }, data: { decision: 'REJECTED', decidedById: ctx.user.id, decidedAt: new Date(), reason: body.comment } });
+        const why = (body.comment ?? body.reason ?? '').trim();
+        if (why.length < 3) throw new BusinessError('Say why you are rejecting it.');
+        await tx.approvalDecision.updateMany({ where: { documentType: type, documentId: id, decision: 'PENDING' }, data: { decision: 'REJECTED', decidedById: ctx.user.id, decidedAt: new Date(), reason: why } });
       }
       if (action === 'cancel') {
         const err = validateCancelReason(body.reason);
@@ -517,7 +518,9 @@ export class DocEngineService {
     for (const r of rules) {
       const v = metrics[r.field ?? 'grandTotal'];
       if (v === undefined) continue;
-      const hit = r.operator === 'gte' ? dec(v).gte(r.threshold.toString()) : dec(v).gt(r.threshold.toString());
+      const t = r.threshold.toString();
+      const op = (r.operator ?? 'GTE').toUpperCase();
+      const hit = op === 'GT' ? dec(v).gt(t) : op === 'LTE' ? dec(v).lte(t) : op === 'LT' ? dec(v).lt(t) : op === 'EQ' ? dec(v).eq(t) : dec(v).gte(t);
       if (hit) out.push({ reason: `${r.name} (${r.field ?? 'grandTotal'} ${v} over ${r.threshold.toString()})`, roles: (r.approverRoleCodes as string[]) ?? ['DIRECTOR'] });
     }
     return out;

@@ -1,11 +1,12 @@
-import { Controller, Get, Param, Query } from '@nestjs/common';
-import { DOC_TYPES } from '@sumesh/domain';
+import { Controller, ForbiddenException, Get, Param, Query } from '@nestjs/common';
+import { DOC_TYPES, docHref } from '@sumesh/domain';
+import { canView, permModule } from './doc-registry.js';
 import { PrismaService } from '../prisma/prisma.service.js';
 import { CurrentCtx, Secured, type Ctx } from './company-context.js';
 import { SearchService } from './search.service.js';
 import { DocumentsService } from './documents.service.js';
 import { NumberingService } from './numbering.service.js';
-import { BusinessError } from './business-error.js';
+import { BusinessError, notFound } from './business-error.js';
 
 @Controller()
 export class CoreController {
@@ -49,9 +50,60 @@ export class CoreController {
 
   @Secured()
   @Get('documents/:type/:id/chain')
-  chain(@Param('type') type: string, @Param('id') id: string) {
+  async chain(@CurrentCtx() ctx: Ctx, @Param('type') type: string, @Param('id') id: string) {
     if (!DOC_TYPES[type]) throw new BusinessError(`Unknown document type ${type}.`);
+    if (!canView(ctx.user.permissions, ctx.user.roleCode, type)) throw new ForbiddenException('You cannot view this document.');
+    const doc = await this.prisma.doc.findFirst({ where: { id, docType: type, companyId: ctx.companyId }, select: { id: true } });
+    if (!doc) throw notFound('Document');
     return this.docs.chain(type, id);
+  }
+
+  /** Documents waiting for this user's approval, in the current company. */
+  @Secured()
+  @Get('approvals/inbox')
+  async inbox(@CurrentCtx() ctx: Ctx) {
+    const elevated = ['SUPER_ADMIN', 'DIRECTOR'].includes(ctx.user.roleCode);
+    const docs = await this.prisma.doc.findMany({
+      where: { companyId: ctx.companyId, status: 'SUBMITTED' },
+      select: { id: true, docType: true, docNo: true, revision: true, docDate: true, partyName: true, grandTotal: true, submittedAt: true, submittedById: true },
+      orderBy: { submittedAt: 'asc' }, take: 300,
+    });
+    const pend = await this.prisma.approvalDecision.findMany({ where: { documentId: { in: docs.map((d) => d.id) }, decision: 'PENDING' } });
+    return docs
+      .filter((d) => ctx.user.roleCode === 'SUPER_ADMIN' || ctx.user.permissions.includes(`${permModule(d.docType)}:approve`))
+      .map((d) => {
+        const reasons = pend.filter((p) => p.documentId === d.id);
+        const roles = new Set(reasons.flatMap((p) => (p.reason?.match(/\[roles:([^\]]*)\]/)?.[1] ?? '').split(',').filter(Boolean)));
+        return { ...d, label: DOC_TYPES[d.docType]?.label, href: docHref(d.docType, d.id), reasons: reasons.map((p) => (p.reason ?? '').replace(/\s*\[roles:[^\]]*\]/, '')), roles: [...roles], mine: d.submittedById === ctx.user.id };
+      })
+      .filter((d) => elevated || ((!d.roles.length || d.roles.includes(ctx.user.roleCode)) && !d.mine));
+  }
+
+  /** Dashboard figures for the current company (more tiles arrive with each module). */
+  @Secured('dashboard:view')
+  @Get('dashboard/summary')
+  async summary(@CurrentCtx() ctx: Ctx) {
+    const c = ctx.companyId;
+    const today = new Date();
+    const fyStart = ctx.fy?.startDate ?? new Date(Date.UTC(today.getUTCMonth() >= 3 ? today.getUTCFullYear() : today.getUTCFullYear() - 1, 3, 1));
+    const [byType, machines, sales, receivable, openQuotes] = await Promise.all([
+      this.prisma.doc.groupBy({ by: ['docType', 'status'], where: { companyId: c, status: { in: ['DRAFT', 'SUBMITTED', 'APPROVED'] } }, _count: true }),
+      this.prisma.machine.groupBy({ by: ['status'], _count: true }),
+      this.prisma.doc.aggregate({ where: { companyId: c, docType: 'TI', status: { in: ['APPROVED', 'CLOSED'] }, docDate: { gte: fyStart } }, _sum: { taxableTotal: true } }),
+      this.prisma.doc.aggregate({ where: { companyId: c, docType: 'TI', status: 'APPROVED' }, _sum: { balanceDue: true } }),
+      this.prisma.doc.aggregate({ where: { companyId: c, docType: 'QTN', status: 'APPROVED', convertState: 'NONE', stage: { not: 'REVISED' } }, _sum: { grandTotal: true }, _count: true }),
+    ]);
+    const visible = byType.filter((r) => canView(ctx.user.permissions, ctx.user.roleCode, r.docType));
+    return {
+      fy: ctx.fy?.code ?? null,
+      salesFy: sales._sum.taxableTotal?.toString() ?? '0',
+      receivable: receivable._sum.balanceDue?.toString() ?? '0',
+      openQuotes: { count: openQuotes._count, value: openQuotes._sum.grandTotal?.toString() ?? '0' },
+      awaitingApproval: visible.filter((r) => r.status === 'SUBMITTED').reduce((n, r) => n + r._count, 0),
+      drafts: visible.filter((r) => r.status === 'DRAFT').reduce((n, r) => n + r._count, 0),
+      open: visible.map((r) => ({ docType: r.docType, status: r.status, count: r._count })),
+      machines: machines.map((m) => ({ status: m.status, count: m._count })),
+    };
   }
 
   @Secured()

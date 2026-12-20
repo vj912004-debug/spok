@@ -21,6 +21,21 @@ function writeAuthCookie(token: string | null) {
   }
 }
 
+/** Company (GSTIN) the user is working in; sent with every request. */
+export function getCompanyId() {
+  if (typeof window === 'undefined') return null;
+  return localStorage.getItem('sumesh_company');
+}
+export function setCompanyId(id: string | null) {
+  if (typeof window === 'undefined') return;
+  if (id) localStorage.setItem('sumesh_company', id);
+  else localStorage.removeItem('sumesh_company');
+}
+function companyHeader(): Record<string, string> {
+  const c = getCompanyId();
+  return c ? { 'x-company-id': c } : {};
+}
+
 export function setToken(token: string | null) {
   if (typeof window === 'undefined') return;
   if (token) localStorage.setItem('sumesh_token', token);
@@ -49,6 +64,7 @@ export async function api<T>(
       headers: {
         'Content-Type': 'application/json',
         ...(auth && token ? { Authorization: `Bearer ${token}` } : {}),
+        ...companyHeader(),
         ...headers,
       },
     });
@@ -92,6 +108,7 @@ export async function apiUpload<T>(path: string, formData: FormData): Promise<T>
     method: 'POST',
     headers: {
       ...(token ? { Authorization: `Bearer ${token}` } : {}),
+      ...companyHeader(),
     },
     body: formData,
   });
@@ -103,4 +120,37 @@ export async function apiUpload<T>(path: string, formData: FormData): Promise<T>
     throw Object.assign(new Error(message), { statusCode: res.status, data });
   }
   return data as T;
+}
+
+/** Download a file (PDF / Excel) with auth + company headers and save or open it. */
+export async function apiDownload(path: string, opts: { open?: boolean } = {}) {
+  const token = getToken();
+  const res = await fetch(`${API_URL || ''}/api${path}`, {
+    headers: { ...(token ? { Authorization: `Bearer ${token}` } : {}), ...companyHeader() },
+  });
+  if (!res.ok) {
+    const data = await res.json().catch(() => ({}));
+    throw new Error((data as { message?: string }).message || 'Download failed');
+  }
+  const blob = await res.blob();
+  const cd = res.headers.get('Content-Disposition') ?? '';
+  const name = /filename="?([^";]+)"?/.exec(cd)?.[1] ?? 'download';
+  const url = URL.createObjectURL(blob);
+  if (opts.open) {
+    window.open(url, '_blank', 'noopener');
+  } else {
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = name;
+    a.click();
+  }
+  setTimeout(() => URL.revokeObjectURL(url), 60_000);
+}
+
+/** Build a query string, skipping empty values. */
+export function qs(params: Record<string, string | number | boolean | null | undefined>) {
+  const p = new URLSearchParams();
+  for (const [k, v] of Object.entries(params)) if (v !== undefined && v !== null && v !== '') p.set(k, String(v));
+  const s = p.toString();
+  return s ? `?${s}` : '';
 }

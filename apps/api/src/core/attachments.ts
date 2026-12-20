@@ -1,3 +1,4 @@
+import { permModule } from './doc-registry.js';
 import {
   Body, Controller, Delete, ForbiddenException, Get, Injectable, Param, Post, Query, Res, UploadedFile, UseInterceptors,
 } from '@nestjs/common';
@@ -29,7 +30,7 @@ const ENTITY_MODULE: Record<string, string> = {
 
 function assertEntityAccess(ctx: Ctx, entityType: string, action: 'view' | 'create' | 'delete') {
   if (ctx.user.roleCode === 'SUPER_ADMIN') return;
-  const module = ENTITY_MODULE[entityType] ?? 'documents';
+  const module = entityType.startsWith('Doc:') ? permModule(entityType.slice(4)) : ENTITY_MODULE[entityType] ?? 'documents';
   const need = `${module}:${action === 'delete' ? 'edit' : action === 'create' ? 'edit' : 'view'}`;
   if (!ctx.user.permissions.includes(need)) throw new ForbiddenException(`You need ${need} to use files on this record.`);
 }
@@ -110,27 +111,27 @@ export class AttachmentsService {
 export class AttachmentsController {
   constructor(private readonly svc: AttachmentsService) {}
 
-  @Secured('documents:create')
+  @Secured()
   @Post()
   @UseInterceptors(FileInterceptor('file', { limits: { fileSize: MAX_BYTES } }))
   upload(@CurrentCtx() ctx: Ctx, @UploadedFile() file: UploadFile, @Body() dto: UploadDto) {
     return this.svc.save(ctx, file, dto);
   }
 
-  @Secured('documents:view')
+  @Secured()
   @Get()
   list(@CurrentCtx() ctx: Ctx, @Query('entityType') entityType: string, @Query('entityId') entityId: string) {
     if (!entityType || !entityId) throw new BusinessError('entityType and entityId are required.');
     return this.svc.list(ctx, entityType, entityId);
   }
 
-  @Secured('documents:view')
+  @Secured()
   @Get(':id/download')
   download(@CurrentCtx() ctx: Ctx, @Param('id') id: string, @Res() res: Response) {
     return this.svc.stream(ctx, id, res);
   }
 
-  @Secured('documents:delete')
+  @Secured()
   @Delete(':id')
   remove(@CurrentCtx() ctx: Ctx, @Param('id') id: string) {
     return this.svc.remove(ctx, id);

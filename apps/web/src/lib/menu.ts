@@ -1,0 +1,38 @@
+import { DOC_TYPE_LIST, MASTERS } from '@sumesh/domain';
+
+export type MenuItem = { label: string; href: string; perm?: string; key?: string; docType?: string };
+export type MenuGroup = { key: string; label: string; icon: string; items: MenuItem[] };
+
+const docs = (...codes: string[]): MenuItem[] =>
+  codes.map((c) => {
+    const d = DOC_TYPE_LIST.find((x) => x.code === c)!;
+    return { label: d.label, href: d.route, perm: `${d.module}:view`, docType: c, key: c };
+  });
+const master = (k: string): MenuItem => ({ label: MASTERS[k]!.plural, href: MASTERS[k]!.route, perm: `${MASTERS[k]!.module}:view`, key: k });
+
+/** Left menu, ST-ERP style: module → screens. */
+export const MENU: MenuGroup[] = [
+  { key: 'home', label: 'Home', icon: 'home', items: [
+    { label: 'Dashboard', href: '/dashboard' },
+    { label: 'My approvals', href: '/approvals' },
+    { label: 'AI assistant', href: '/assistant', perm: 'ai:view' },
+  ] },
+  { key: 'masters', label: 'Masters', icon: 'database', items: [master('customers'), master('vendors'), master('items'), master('warehouses'), { label: 'Terms templates', href: '/settings/terms', perm: 'settings:view' }] },
+  { key: 'machines', label: 'Machines', icon: 'cog', items: [master('machines'), { label: 'Find by serial / QR', href: '/machines/find', perm: 'machines:view' }] },
+  { key: 'sales', label: 'CRM & Sales', icon: 'handshake', items: docs('LEAD', 'ENQ', 'QTN', 'CPO', 'SO', 'PI', 'RCPT') },
+  { key: 'engineering', label: 'Engineering & MRP', icon: 'drafting', items: docs('OBOM', 'ECN', 'IND') },
+  { key: 'purchase', label: 'Purchase', icon: 'cart', items: [...docs('RFQ', 'PO'), ...docs('PB', 'PDN')] },
+  { key: 'stores', label: 'Stores', icon: 'warehouse', items: [...docs('GE', 'GRN', 'MIS', 'MRN', 'STR', 'GP', 'JWC'), { label: 'Stock balance', href: '/stores/stock', perm: 'stores:view' }] },
+  { key: 'production', label: 'Production & QC', icon: 'factory', items: docs('JC', 'RWK', 'IQC', 'FAT', 'TC') },
+  { key: 'dispatch', label: 'Dispatch & Billing', icon: 'truck', items: docs('PL', 'DC', 'ICR', 'TI', 'CN', 'DN') },
+  { key: 'rental', label: 'Rental', icon: 'key', items: docs('RQ', 'RA', 'SD', 'RDC', 'RRC', 'RIN') },
+  { key: 'service', label: 'Service', icon: 'wrench', items: docs('ST', 'SQ', 'SVR', 'OTR', 'AMC') },
+  { key: 'finance', label: 'Finance', icon: 'wallet', items: docs('PAY', 'JV', 'EXP') },
+  { key: 'settings', label: 'Settings', icon: 'settings', items: [
+    { label: 'Companies & years', href: '/settings/companies', perm: 'settings:view' },
+    { label: 'Number series', href: '/settings/series', perm: 'settings:view' },
+    { label: 'Business rules', href: '/settings/rules', perm: 'settings:view' },
+    { label: 'Users & company access', href: '/settings/users', perm: 'users:view' },
+    { label: 'AI settings', href: '/settings/ai', perm: 'roles:view' },
+  ] },
+];

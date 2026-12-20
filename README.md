@@ -74,9 +74,6 @@ Endpoints (JWT required): `GET /api/ai/status`, `POST /api/ai/chat`, `POST /api/
 - Rental equipment is never treated as consumable inventory.  
 - Dashboard KPIs and vertical cards use live DB aggregates.  
 - Quotation/invoice PDFs: `GET /api/quotations/:id/pdf`, `GET /api/finance/invoices/:id/pdf`  
-- See `docs/ARCHITECTURE.md` for schema overview.  
-- See `docs/IMPLEMENTATION_PLAN.md` for phasing and the smart automation / UX / AI checklist.  
-- See `docs/AI.md` plus `docs/AI_ASSISTANCE.md` and `docs/AI_SECURITY.md` for optional AI behaviour and controls.  
-- See `docs/SMART_AUTOMATION.md`, `docs/USER_EXPERIENCE.md`, and `docs/AUTOMATION_RULES.md` for intelligent ERP (non-AI) and UX requirements.
-
-# spok
+- `AGENTS.md` — how the v2 system is built (document engine, masters, rules).
+- `docs/PHASE0_AUDIT.md` — audit, plan and decisions. `docs/BUILD_REPORT.md` — what each phase delivered and how to test it.
+- `docs/legacy/` — documents from before the v2 rebuild (history only).

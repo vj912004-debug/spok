@@ -59,16 +59,35 @@ export class MastersController {
     return r.valid ? { valid: true, gstin: up, stateCode: up.slice(0, 2), stateName: GST_STATES[up.slice(0, 2)], pan: up.slice(2, 12) } : { valid: false, error: r.error };
   }
 
+  /** Label for one id (pickers showing a saved value). */
+  @Get('lookup/:kind/label/:id') @Secured()
+  async label(@Param('kind') kind: string, @Param('id') id: string) {
+    const p = this.prisma;
+    let label: string | null | undefined;
+    switch (kind) {
+      case 'customer': label = (await p.customer.findUnique({ where: { id }, select: { companyName: true } }))?.companyName; break;
+      case 'vendor': label = (await p.vendor.findUnique({ where: { id }, select: { companyName: true } }))?.companyName; break;
+      case 'product': label = (await p.product.findUnique({ where: { id }, select: { name: true } }))?.name; break;
+      case 'warehouse': label = (await p.warehouse.findUnique({ where: { id }, select: { name: true } }))?.name; break;
+      case 'category': label = (await p.productCategory.findUnique({ where: { id }, select: { name: true } }))?.name; break;
+      case 'machine': { const m = await p.machine.findUnique({ where: { id }, select: { serialNumber: true, name: true } }); label = m?.serialNumber ?? m?.name; break; }
+      case 'site': label = (await p.customerSite.findUnique({ where: { id }, select: { name: true } }))?.name; break;
+      case 'user': { const u = await p.user.findUnique({ where: { id }, select: { firstName: true, lastName: true } }); label = u ? `${u.firstName} ${u.lastName ?? ''}`.trim() : null; break; }
+      default: throw notFound(`Lookup "${kind}"`);
+    }
+    return { id, label: label ?? null };
+  }
+
   /** Picker lookups: id + label for any reference field. */
   @Get('lookup/:kind') @Secured()
   async lookup(@CurrentCtx() ctx: Ctx, @Param('kind') kind: string, @Query('q') q = '', @Query('customerId') customerId?: string) {
     const ci = { contains: q.trim(), mode: 'insensitive' as const };
     const take = 20;
     switch (kind) {
-      case 'customer': return (await this.prisma.customer.findMany({ where: { isActive: true, ...(q ? { OR: [{ companyName: ci }, { customerCode: ci }, { gstin: ci }] } : {}) }, take, orderBy: { companyName: 'asc' }, select: { id: true, companyName: true, customerCode: true, gstin: true, billingCity: true } }))
-        .map((r) => ({ id: r.id, label: r.companyName, sub: [r.customerCode, r.billingCity, r.gstin].filter(Boolean).join(' · ') }));
-      case 'vendor': return (await this.prisma.vendor.findMany({ where: { isActive: true, ...(q ? { OR: [{ companyName: ci }, { vendorCode: ci }, { gstin: ci }] } : {}) }, take, orderBy: { companyName: 'asc' }, select: { id: true, companyName: true, vendorCode: true, city: true } }))
-        .map((r) => ({ id: r.id, label: r.companyName, sub: [r.vendorCode, r.city].filter(Boolean).join(' · ') }));
+      case 'customer': return (await this.prisma.customer.findMany({ where: { isActive: true, ...(q ? { OR: [{ companyName: ci }, { customerCode: ci }, { gstin: ci }] } : {}) }, take, orderBy: { companyName: 'asc' }, select: { id: true, companyName: true, customerCode: true, gstin: true, billingCity: true, billingState: true, creditLimit: true } }))
+        .map((r) => ({ id: r.id, label: r.companyName, sub: [r.customerCode, r.billingCity, r.gstin].filter(Boolean).join(' · '), extra: { gstin: r.gstin, state: r.billingState, creditLimit: r.creditLimit } }));
+      case 'vendor': return (await this.prisma.vendor.findMany({ where: { isActive: true, ...(q ? { OR: [{ companyName: ci }, { vendorCode: ci }, { gstin: ci }] } : {}) }, take, orderBy: { companyName: 'asc' }, select: { id: true, companyName: true, vendorCode: true, city: true, gstin: true, state: true } }))
+        .map((r) => ({ id: r.id, label: r.companyName, sub: [r.vendorCode, r.city].filter(Boolean).join(' · '), extra: { gstin: r.gstin, state: r.state } }));
       case 'product': return (await this.prisma.product.findMany({ where: { isActive: true, ...(q ? { OR: [{ name: ci }, { productCode: ci }, { sku: ci }, { hsnCode: ci }] } : {}) }, take, orderBy: { name: 'asc' }, select: { id: true, name: true, productCode: true, uom: true, hsnCode: true, gstRate: true, sellingPrice: true, purchaseCost: true, productType: true, trackSerial: true } }))
         .map((r) => ({ id: r.id, label: r.name, sub: [r.productCode, r.hsnCode ? `HSN ${r.hsnCode}` : null].filter(Boolean).join(' · '), extra: r }));
       case 'warehouse': return (await this.prisma.warehouse.findMany({ where: { isActive: true, ...(q ? { OR: [{ name: ci }, { code: ci }] } : {}) }, take: 50, orderBy: { name: 'asc' } }))
