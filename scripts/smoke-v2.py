@@ -632,6 +632,24 @@ s, pr = call('PUT', '/notifications/preferences', {'dailySummary': True}, token=
 check('user turns on the daily e-mail', pr.get('dailySummary') is True, pr)
 call('PUT', '/notifications/preferences', {'dailySummary': False}, token=SALES, expect=200)
 
+print('phase 9: AI assistant (Claude, drafts only)')
+s, ast = call('GET', '/assistant/status', expect=200)
+check('assistant status names the Claude model', ast.get('model', '').startswith('claude-'), ast)
+if not ast.get('enabled'):
+    s, off = call('POST', '/assistant/chat', {'message': 'What needs my attention today?'})
+    check('with AI off, chat explains how to switch it on', s == 400 and 'ANTHROPIC_API_KEY' in off.get('message', ''), off)
+else:
+    s, ch = call('POST', '/assistant/chat', {'message': 'What needs my attention today?'}, expect=201)
+    check('assistant answers from ERP tools', bool(ch.get('reply')) and isinstance(ch.get('steps'), list), ch)
+s, lg = call('GET', '/assistant/logs?take=5', expect=200)
+check('every AI request is logged with user and time', len(lg) >= 1 and all(r.get('createdAt') and r.get('user') for r in lg), lg[:1])
+s, nf = call('POST', '/assistant/proposals/does-not-exist/confirm')
+check('only a real proposal of mine can become a draft', s == 404, s)
+s, lg_s = call('GET', '/assistant/logs', token=SALES)
+check('sales user cannot read the AI log', s in (400, 403), s)
+s, _ = call('POST', '/assistant/chat', {'message': ''})
+check('empty question refused', s == 400, s)
+
 print('permissions')
 sales = login('rahul.sharma@sumeshpetroleum.com', 'Sales@123')
 s, _ = call('GET', '/settings/series', token=sales, expect=403)

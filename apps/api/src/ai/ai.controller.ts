@@ -55,7 +55,7 @@ export class AiController {
         ? 'AI is off in Settings → AI. Turn on “Enable AI features” to use the assistant.'
         : llmOn
           ? 'AI assistant ready (drafts only — never invents GST/stock/money).'
-          : 'LLM offline — ERP tool lookups still work. Set AI_ENABLED + AI_API_KEY on the API server.',
+          : 'LLM offline — ERP tool lookups still work. Set AI_ENABLED + ANTHROPIC_API_KEY on the API server.',
     };
   }
 

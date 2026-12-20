@@ -20,3 +20,4 @@ export * from './rental';
 export * from './service';
 export * from './ledger';
 export * from './engage';
+export * from './assistant';

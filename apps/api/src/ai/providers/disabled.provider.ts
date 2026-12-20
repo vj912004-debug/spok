@@ -8,7 +8,7 @@ export class DisabledLlmProvider implements LlmProvider {
   async generate(_input: LlmGenerateInput): Promise<LlmGenerateResult> {
     return {
       content:
-        'AI language model is not configured. Structured ERP lookups still work. Set AI_ENABLED=true and AI_API_KEY to enable drafting and free-form answers.',
+        'AI language model is not configured. Structured ERP lookups still work. Set AI_ENABLED=true and ANTHROPIC_API_KEY to enable drafting and free-form answers.',
       provider: this.name,
       model: 'none',
     };

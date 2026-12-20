@@ -37,13 +37,13 @@ export class AiSettingsService {
         retentionDays: 90,
         extractionEnabled: true,
         autonomyLevel: 2,
-        note: 'API keys are never returned. Configure AI_API_KEY in server environment.',
+        note: 'API keys are never returned. Configure ANTHROPIC_API_KEY in server environment.',
       };
     }
     return {
       ...row,
       autonomyLevel: this.autonomyFromModules(row.enabledModules),
-      note: 'API keys are never returned. Configure AI_API_KEY in server environment.',
+      note: 'API keys are never returned. Configure ANTHROPIC_API_KEY in server environment.',
     };
   }
 

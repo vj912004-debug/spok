@@ -697,3 +697,62 @@ Automated checks:
 - SMTP and WhatsApp were tested in sandbox only. Set the keys in `.env` and send to yourself first.
 - Receipts from customers (delivery and read ticks) are not tracked back from WhatsApp.
 - Notifications reach users in the app and by e-mail. There is no browser push or SMS.
+
+## Phase 9 — AI assistant on the Claude API
+
+### What was built
+
+- **Claude replaces the OpenAI-compatible gateway.**
+  - The official `@anthropic-ai/sdk` runs on the API server only. The key is read from `ANTHROPIC_API_KEY` and never reaches the browser.
+  - The model defaults to `claude-opus-5-5`, with adaptive thinking and effort `medium`. Change them with `AI_MODEL` and `AI_EFFORT`.
+  - Server-side refusal fallback is on (`fallbacks: "default"`). Set `AI_FALLBACKS=off` on platforms that don't support it.
+  - The older helpers (text drafting, next actions) use the same Claude client. `AI_BASE_URL` and `AI_API_KEY` are gone.
+- **The new assistant** (`/assistant`, module `apps/api/src/modules/assistant`) runs a manual tool loop, so every call can be permission-checked and logged. Its tools read data:
+  - `search_erp`: customers, vendors, items, machines, document numbers
+  - `list_documents` and `get_document`: any document type, through the document engine's own view permission
+  - `machine_status`: where a machine is, its warranty / AMC cover today, and its latest events
+  - `stock_on_hand`: needs `stores:view`
+  - `party_statement`: needs `finance:view`
+  - `todays_alerts`: the same role-filtered alerts as the dashboard
+  - `get_form`: the fields of a document type
+- **Drafts only, after a person clicks.**
+  - `propose_draft` saves nothing. The rules in `packages/domain/src/assistant.ts` check a proposal before it is accepted:
+    - Allowed types: lead, enquiry, quotation, SO, PI, indent, RFQ, PO, rental quotation, service ticket / quote, AMC, expense. No receipts, payments, journals, invoices or dispatch documents.
+    - The user must have `module:create` for the type.
+    - Fields and select values must match the form; lines need a sensible quantity, rate, discount and GST slab.
+    - Customer, item and machine ids must exist.
+  - The user sees a card with the totals and clicks **Create draft**. The proposal is then saved as a normal DRAFT marked "Drafted by AI — check before submitting".
+  - Only the user who asked can confirm the proposal, and only in the same company. A proposal can be created once and can be dismissed.
+  - The assistant has no tool that submits, approves, cancels, converts, posts, sends or deletes, and its system prompt tells users where to click instead.
+- **Logging.**
+  - Every Claude call writes an `AiUsageLog` row: user, time, company, model, tokens, stop reason, the tools it asked for with their inputs, and the reply. Refusals, failures, created drafts and dismissals are logged too.
+  - Admins see the log at `GET /assistant/logs`.
+  - Creating the draft also writes the usual audit entry, with action `AI_DRAFT`.
+- **Conversations** are kept per user. Claude's response blocks, thinking blocks included, are stored and replayed unchanged on the next turn. The system prompt is cached.
+
+### How to test
+
+1. Put `AI_ENABLED=true` and `ANTHROPIC_API_KEY=…` in `.env` and restart the API.
+2. Open **Home → AI assistant**. Ask "What needs my attention today?", "Which tax invoices are overdue?", or "Where is machine <serial> and is it under AMC?".
+3. Ask "Draft a quotation for Gujarat Power for one 6000 LPH machine at 18.5 lakh". Check the card, click **Create draft** and open the quotation: it is a Draft marked as drafted by AI. Submit it yourself.
+4. Sign in as the sales user and ask for a receipt or a journal: the assistant explains that it cannot draft those.
+5. With `AI_ENABLED=false` the screen says the assistant is off, and the rest of the ERP is unaffected.
+
+Automated checks:
+- Domain: 126 tests, 5 new for proposal rules and totals.
+- API: 12 tests. 5 new run the full tool loop with a scripted Claude client:
+  - look up, propose, confirm
+  - thinking blocks replayed unchanged
+  - every call logged
+  - permission, voucher-type and invented-id refusals
+  - another user cannot confirm the proposal
+  - the refusal stop reason
+- `smoke-v2.py`: 6 new Phase 9 checks. They pass with AI on or off.
+- The whole flow was also run through the real SDK and HTTP path against a local scripted endpoint (`ANTHROPIC_BASE_URL`).
+
+### Known gaps
+
+- Not yet run against the live Claude API from this sandbox, because no key was available. Try the questions above once the key is set.
+- Answers arrive whole, not streamed; a long lookup shows "Looking it up…".
+- The assistant does not read uploaded PDFs, such as a customer PO, for drafting yet.
+- There is no monthly budget cap per user. Watch the token totals in the AI log.
