@@ -1,0 +1,21 @@
+services:
+  postgres:
+    image: postgres:16-alpine
+    container_name: sumesh-postgres
+    restart: unless-stopped
+    ports:
+      - "5432:5432"
+    environment:
+      POSTGRES_USER: sumesh
+      POSTGRES_PASSWORD: sumesh_dev_password
+      POSTGRES_DB: sumesh_erp
+    volumes:
+      - sumesh_pg_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U sumesh -d sumesh_erp"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+volumes:
+  sumesh_pg_data:

@@ -1,0 +1,11 @@
+---
+description: Testing and smoke for Sumesh ERP
+globs: **/*.{ts,tsx,py}
+---
+
+# Testing
+
+- After API/UI workflow changes: `python3 scripts/smoke-erp.py http://127.0.0.1:4000/api`
+- Prefer `npx tsc --noEmit` in `apps/web` and `apps/api`.
+- Do not delete tests to greenwash builds.
+- Dev login: `admin@sumeshpetroleum.com` / `Admin@123` (local only).

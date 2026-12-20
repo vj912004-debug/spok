@@ -1,0 +1,14 @@
+---
+description: Frontend patterns for apps/web
+globs: apps/web/**/*.{ts,tsx}
+alwaysApply: false
+---
+
+# Frontend development
+
+- Extend existing list pages and workspaces; do not create duplicate module shells.
+- Use `@/lib/api` for Nest calls; JWT already handled.
+- Reuse `MasterSelect`, `FormShell`, `Badge`, `Button`, and components under `components/smart` and `components/ai`.
+- One-click conversions: call existing convert/create APIs; respect status gates and permissions.
+- Workspaces map to `docs/WORKSPACE_REGISTRY.md` (WS001–WS025).
+- New routes need titles in `app-shell.tsx` and catalog `existing` flags when appropriate.

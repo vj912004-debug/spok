@@ -1,0 +1,11 @@
+---
+description: Automation studio and business events
+globs: apps/web/src/app/(app)/automations/**/*,apps/api/src/automation/**/*
+---
+
+# Automation engine
+
+- Prefer Nest `/automation` rules + executions over client-only timers.
+- Visual studio uses `@xyflow/react` on `/automations` — do not replace with a different canvas lib without reason.
+- Sensitive actions require approval checkpoints; no recursive loops.
+- External email/WhatsApp sends stay draft-only until integrations land.

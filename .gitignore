@@ -1,0 +1,17 @@
+node_modules
+dist
+.next
+.turbo
+coverage
+uploads
+.env
+.env.local
+*.log
+.DS_Store
+packages/database/prisma/*.db
+packages/database/prisma/*.db-journal
+packages/database/.pg-data
+apps/api/uploads
+*.tsbuildinfo
+.vercel
+.observe

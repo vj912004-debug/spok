@@ -1,0 +1,460 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<title>Sumesh Petroleum ERP — Current workflows and features</title>
+<style>
+  @page { size: A4; margin: 12mm 12mm 14mm; }
+  * { box-sizing: border-box; }
+  html { color-scheme: light; background: #ffffff; }
+  body {
+    margin: 0;
+    background: #ffffff;
+    color: #1c2430;
+    font-family: "Avenir Next", "Segoe UI", Helvetica, Arial, sans-serif;
+    font-size: 11px;
+    line-height: 1.35;
+  }
+  .sheet { break-after: page; }
+  .sheet:last-child { break-after: auto; }
+  header.bar {
+    display: flex;
+    justify-content: space-between;
+    align-items: baseline;
+    border-bottom: 2px solid #0e2744;
+    padding-bottom: 6px;
+    margin-bottom: 12px;
+  }
+  header.bar .brand { font-weight: 700; color: #0e2744; letter-spacing: 0.02em; }
+  header.bar .meta { color: #5c6b7a; font-size: 10px; }
+  h1 { font-size: 22px; line-height: 1.15; margin: 0 0 6px; color: #0e2744; }
+  h2 {
+    font-size: 13.5px;
+    color: #0e2744;
+    margin: 14px 0 6px;
+    padding-bottom: 3px;
+    border-bottom: 1px solid #d5deea;
+  }
+  h3 { font-size: 11.5px; margin: 10px 0 4px; color: #0e2744; }
+  p { margin: 0 0 8px; }
+  .kicker {
+    font-size: 10px;
+    font-weight: 700;
+    letter-spacing: 0.08em;
+    text-transform: uppercase;
+    color: #9a3412;
+    margin-bottom: 4px;
+  }
+  .lead { font-size: 12px; max-width: 170mm; }
+  .flow { display: flex; align-items: stretch; gap: 5px; margin: 6px 0 4px; }
+  .box {
+    flex: 1;
+    min-width: 0;
+    border: 1.5px solid #1e3a5f;
+    background: #f3f6fb;
+    border-radius: 7px;
+    padding: 7px 8px;
+  }
+  .box b { display: block; font-size: 10.5px; color: #0e2744; }
+  .box span { display: block; margin-top: 2px; color: #4b5568; font-size: 9px; }
+  .arr { align-self: center; color: #1e3a5f; font-weight: 700; font-size: 14px; line-height: 1; }
+  .amber { background: #fff7ed; border-color: #c2410c; }
+  .amber b { color: #9a3412; }
+  .green { background: #f0fdf4; border-color: #15803d; }
+  .green b { color: #166534; }
+  .note {
+    background: #f8fafc;
+    border-left: 3px solid #1e3a5f;
+    padding: 7px 10px;
+    margin: 8px 0 4px;
+  }
+  .warn {
+    background: #fff7ed;
+    border-left: 3px solid #c2410c;
+    padding: 7px 10px;
+    margin: 8px 0;
+  }
+  ul { margin: 2px 0 8px 16px; padding: 0; }
+  li { margin: 1px 0; }
+  .cols { columns: 2; column-gap: 18px; }
+  .cols li { break-inside: avoid; }
+  .legend { display: flex; gap: 14px; margin: 8px 0 0; font-size: 10px; }
+  .swatch { display: inline-block; width: 10px; height: 10px; border-radius: 2px; margin-right: 4px; vertical-align: -1px; border: 1.5px solid #1e3a5f; background: #f3f6fb; }
+  .swatch.a { border-color: #c2410c; background: #fff7ed; }
+  .swatch.g { border-color: #15803d; background: #f0fdf4; }
+  table { width: 100%; border-collapse: collapse; margin: 6px 0 10px; }
+  th, td { text-align: left; vertical-align: top; padding: 4px 6px; border-bottom: 1px solid #e5eaf1; }
+  th { color: #0e2744; font-size: 10px; }
+  .small { color: #5c6b7a; font-size: 10px; }
+</style>
+</head>
+<body>
+
+<section class="sheet">
+  <header class="bar">
+    <div class="brand">Sumesh Petroleum ERP</div>
+    <div class="meta">15 December 2026 · Vadodara</div>
+  </header>
+  <div class="kicker">Current software</div>
+  <h1>Workflows that run today, and the features that are present</h1>
+  <p class="lead">This document describes the live Next.js, NestJS, and PostgreSQL application. A box is included only when the software can record that step. The 350-item smart-brief catalogue is a target list, not a list of finished modules.</p>
+
+  <div class="legend">
+    <span><i class="swatch"></i> Recorded step</span>
+    <span><i class="swatch g"></i> Posts stock, tax, or a payable</span>
+    <span><i class="swatch a"></i> Stored document that does not post sales or stock</span>
+  </div>
+
+  <h2>How the daily menu is organised</h2>
+  <p>The sidebar is 9 groups and 43 entries over the existing screens. The full 001–123 directory is still available under Administration → Module directory. Permissions are checked on the server.</p>
+  <table>
+    <tr><th>Group</th><th>What it covers</th></tr>
+    <tr><td>01 Workspace</td><td>Dashboard, my workspace, approvals</td></tr>
+    <tr><td>02 Sales &amp; Billing</td><td>Inquiry, quotation, sales order, proforma, tax invoice, credit and debit notes</td></tr>
+    <tr><td>03 Engineering &amp; Production</td><td>BOM, production order, job card, quality</td></tr>
+    <tr><td>04 Purchase &amp; Inventory</td><td>Requisition, RFQ, purchase order, GRN, stock</td></tr>
+    <tr><td>05 Challan &amp; Dispatch</td><td>Challan, returns, gate, dispatch</td></tr>
+    <tr><td>06 Service, Rental &amp; Assets</td><td>Service, AMC, rental, assets, projects, oil lab</td></tr>
+    <tr><td>07 Finance &amp; Accounts</td><td>Bill passing, receipts, ledgers, GST reports</td></tr>
+    <tr><td>08 Reports &amp; Intelligence</td><td>MIS reports and the intelligence screens</td></tr>
+    <tr><td>09 Administration</td><td>Masters, documents, users, settings</td></tr>
+  </table>
+
+  <h2>The connected chain</h2>
+  <div class="flow">
+    <div class="box"><b>Inquiry</b><span>Lead</span></div>
+    <div class="arr">→</div>
+    <div class="box"><b>Quotation</b><span>Approve or revise</span></div>
+    <div class="arr">→</div>
+    <div class="box"><b>Sales order</b><span>Customer order</span></div>
+    <div class="arr">→</div>
+    <div class="box green"><b>Make, move, or hire</b><span>Production, challan, service, or rental</span></div>
+    <div class="arr">→</div>
+    <div class="box green"><b>Tax invoice</b><span>Then receipt</span></div>
+  </div>
+  <div class="flow">
+    <div class="box"><b>Need to buy</b><span>Requisition or shortage</span></div>
+    <div class="arr">→</div>
+    <div class="box"><b>RFQ and quote</b><span>Vendor price</span></div>
+    <div class="arr">→</div>
+    <div class="box"><b>Purchase order</b><span></span></div>
+    <div class="arr">→</div>
+    <div class="box green"><b>GRN and QC</b><span>Stock after receipt</span></div>
+    <div class="arr">→</div>
+    <div class="box green"><b>Supplier bill</b><span>Then payment</span></div>
+  </div>
+  <p class="small">Company state used for GST is Gujarat. The financial year runs April to March. Document numbers are issued by the server. AI can draft text. It does not post stock, GST, or money, and it does not approve.</p>
+</section>
+
+<section class="sheet">
+  <header class="bar">
+    <div class="brand">Sumesh Petroleum ERP</div>
+    <div class="meta">Workflow · Sales and billing</div>
+  </header>
+  <h2>1. Inquiry to sales order</h2>
+  <div class="flow">
+    <div class="box"><b>Lead</b><span>Convert to a customer, or to a quotation</span></div>
+    <div class="arr">→</div>
+    <div class="box"><b>Quotation</b><span>Send, approve, reject, or revise</span></div>
+    <div class="arr">→</div>
+    <div class="box"><b>Sales order</b><span>Created from an approved quotation</span></div>
+  </div>
+
+  <h2>2. What a sales order can start</h2>
+  <div class="flow">
+    <div class="box"><b>Manufacturing order</b><span>When the order is confirmed or in production</span></div>
+    <div class="arr">→</div>
+    <div class="box"><b>Delivery challan</b><span>Dispatch document</span></div>
+    <div class="arr">→</div>
+    <div class="box green"><b>Tax invoice</b><span>GST on the order lines</span></div>
+  </div>
+  <div class="flow">
+    <div class="box"><b>Service</b><span>Service request from the order</span></div>
+    <div class="arr">→</div>
+    <div class="box"><b>Rental</b><span>Rental booking from the order</span></div>
+    <div class="arr">→</div>
+    <div class="box amber"><b>Proforma</b><span>Estimated GST. Does not post sales</span></div>
+  </div>
+  <div class="note">Taxable sales, rental, and service invoices cannot exceed the sales order taxable value. A second invoice that would bill the order twice is refused.</div>
+
+  <h2>3. Proforma and customer advance</h2>
+  <div class="flow">
+    <div class="box amber"><b>Proforma invoice</b><span>Own number series, PI. PDF says it is not a tax invoice</span></div>
+    <div class="arr">→</div>
+    <div class="box amber"><b>Advance receipt</b><span>Cash received. Not sales revenue</span></div>
+    <div class="arr">→</div>
+    <div class="box"><b>Tax invoice draft</b><span>Advance applied only up to cash still unallocated</span></div>
+  </div>
+  <div class="warn">The advance percent on the form defaults to 30. The document records the required advance. A receipt cannot exceed the proforma total. Cancelling an invoice that was paid only by advance releases that allocation.</div>
+
+  <h2>4. Tax invoice, notes, and receipt</h2>
+  <div class="flow">
+    <div class="box green"><b>Tax invoice</b><span>Draft, then issued, partial, or paid. CGST+SGST in Gujarat, otherwise IGST</span></div>
+    <div class="arr">→</div>
+    <div class="box green"><b>Credit note</b><span>Splits GST from the source rate. Cannot exceed the outstanding</span></div>
+    <div class="arr">→</div>
+    <div class="box green"><b>Receipt</b><span>Allocated to the invoice balance</span></div>
+  </div>
+  <div class="flow">
+    <div class="box green"><b>Debit note</b><span>Its own issued invoice. Does not change the source invoice balance</span></div>
+    <div class="arr">→</div>
+    <div class="box"><b>Ageing</b><span>Unpaid sales, rental, service, and debit notes</span></div>
+  </div>
+</section>
+
+<section class="sheet">
+  <header class="bar">
+    <div class="brand">Sumesh Petroleum ERP</div>
+    <div class="meta">Workflow · Purchase, stores, production</div>
+  </header>
+  <h2>5. Purchase</h2>
+  <div class="flow">
+    <div class="box"><b>Purchase requisition</b><span>Also raised from a manufacturing shortage</span></div>
+    <div class="arr">→</div>
+    <div class="box"><b>RFQ</b><span>Sent to vendors</span></div>
+    <div class="arr">→</div>
+    <div class="box"><b>Vendor quotation</b><span>Accepted quote becomes a purchase order</span></div>
+    <div class="arr">→</div>
+    <div class="box"><b>Purchase order</b><span></span></div>
+  </div>
+  <div class="flow">
+    <div class="box green"><b>GRN</b><span>Goods received against the order</span></div>
+    <div class="arr">→</div>
+    <div class="box green"><b>Quality inspection</b><span>Opened from the GRN</span></div>
+    <div class="arr">→</div>
+    <div class="box"><b>Supplier bill</b><span>Matched to the order and receipt</span></div>
+    <div class="arr">→</div>
+    <div class="box green"><b>Approval</b><span>Eligible for payment</span></div>
+  </div>
+  <div class="note">On approval, a balanced payable journal is posted only when the chart of accounts already has a purchase expense account, an accounts-payable account, and an input-GST account if the bill has tax. If those accounts are missing, the bill is still approved and the journal is skipped. The software does not invent ledger accounts.</div>
+
+  <h2>6. Stores</h2>
+  <div class="flow">
+    <div class="box green"><b>Stock</b><span>On-hand from receipts and issues</span></div>
+    <div class="arr">→</div>
+    <div class="box"><b>Material issue</b><span>To a manufacturing order</span></div>
+    <div class="arr">→</div>
+    <div class="box"><b>Transfer</b><span>Between locations</span></div>
+    <div class="arr">→</div>
+    <div class="box amber"><b>Gate inward</b><span>Recorded. Does not increase stock</span></div>
+  </div>
+
+  <h2>7. Production</h2>
+  <div class="flow">
+    <div class="box"><b>Manufacturing order</b><span>From the sales order</span></div>
+    <div class="arr">→</div>
+    <div class="box"><b>Shortage</b><span>Becomes a purchase requisition</span></div>
+    <div class="arr">→</div>
+    <div class="box green"><b>Issue materials</b><span>Stock leaves the store</span></div>
+    <div class="arr">→</div>
+    <div class="box"><b>Job card</b><span>Shop-floor work</span></div>
+    <div class="arr">→</div>
+    <div class="box green"><b>Final QC</b><span>Then dispatch</span></div>
+  </div>
+  <p class="small">The MRP menu opens the production register and shows shortage planning for a production order. It is not a dated material plan.</p>
+</section>
+
+<section class="sheet">
+  <header class="bar">
+    <div class="brand">Sumesh Petroleum ERP</div>
+    <div class="meta">Workflow · Service, rental, dispatch</div>
+  </header>
+  <h2>8. Service</h2>
+  <div class="flow">
+    <div class="box"><b>Service ticket</b><span>Complaint or request</span></div>
+    <div class="arr">→</div>
+    <div class="box"><b>Work order</b><span>Raised from the ticket</span></div>
+    <div class="arr">→</div>
+    <div class="box"><b>Job card</b><span>Engineer work</span></div>
+    <div class="arr">→</div>
+    <div class="box"><b>Report</b><span>Completed job</span></div>
+    <div class="arr">→</div>
+    <div class="box green"><b>Service invoice</b><span>When the job is billed</span></div>
+  </div>
+  <p>AMC and CMC contracts are kept on their own register and can be tied to a machine. Field service has its own screen.</p>
+
+  <h2>9. Rental</h2>
+  <div class="flow">
+    <div class="box"><b>Rental quotation</b><span>Price for the hire</span></div>
+    <div class="arr">→</div>
+    <div class="box"><b>Contract</b><span>Booking</span></div>
+    <div class="arr">→</div>
+    <div class="box"><b>Reserve</b><span>Fleet held on the calendar</span></div>
+    <div class="arr">→</div>
+    <div class="box"><b>Pre-dispatch</b><span>Check before the machine leaves</span></div>
+  </div>
+  <div class="flow">
+    <div class="box"><b>Challan</b><span>Machine leaves on a challan</span></div>
+    <div class="arr">→</div>
+    <div class="box green"><b>Rental bill</b><span>Hire charges</span></div>
+    <div class="arr">→</div>
+    <div class="box"><b>Return and settle</b><span>Inspection, then close the hire</span></div>
+  </div>
+
+  <h2>10. Challan, gate, and job work</h2>
+  <div class="flow">
+    <div class="box"><b>Challan</b><span>From a sales order or a rental</span></div>
+    <div class="arr">→</div>
+    <div class="box"><b>Gate</b><span>Outward or inward at the gate</span></div>
+    <div class="arr">→</div>
+    <div class="box"><b>Dispatch</b><span>Logistics</span></div>
+    <div class="arr">→</div>
+    <div class="box"><b>Returnable receipt</b><span>Material that comes back</span></div>
+  </div>
+  <div class="warn">Job-work outward and inward are recorded on the challan. Line-level job-work history is still stored with the challan, not as a separate item ledger. A gate inward receipt does not add quantity to stock.</div>
+</section>
+
+<section class="sheet">
+  <header class="bar">
+    <div class="brand">Sumesh Petroleum ERP</div>
+    <div class="meta">Features present · operations</div>
+  </header>
+  <h2>Features you can use on live records</h2>
+  <p>These screens read and write the database. Amounts and stock come from saved documents. They are not sample figures.</p>
+
+  <div class="cols">
+    <h3>Workspace</h3>
+    <ul>
+      <li>Dashboard</li>
+      <li>My workspace and tasks</li>
+      <li>Approvals inbox</li>
+      <li>Notifications</li>
+      <li>Command search and quick create</li>
+    </ul>
+    <h3>Customers and sales</h3>
+    <ul>
+      <li>Leads and sales pipeline</li>
+      <li>Customer master and customer 360</li>
+      <li>Tenders</li>
+      <li>Quotations, including PDF and Word</li>
+      <li>Price lists</li>
+      <li>Sales orders</li>
+      <li>Contracts</li>
+      <li>Proforma invoices and advance receipts</li>
+      <li>Tax invoices, credit notes, and debit notes</li>
+      <li>Payment allocation and receivables ageing</li>
+    </ul>
+    <h3>Product and production</h3>
+    <ul>
+      <li>Product master</li>
+      <li>Bill of materials</li>
+      <li>Manufacturing orders and the operator screen</li>
+      <li>Material issue to a manufacturing order</li>
+      <li>Job cards</li>
+      <li>Quality inspections: incoming, in-process, and final</li>
+      <li>QC templates</li>
+    </ul>
+    <h3>Purchase and stores</h3>
+    <ul>
+      <li>Vendors</li>
+      <li>Purchase requisitions, RFQ, vendor quotes, and purchase orders</li>
+      <li>Goods receipt notes</li>
+      <li>Supplier bills and bill passing</li>
+      <li>Stock register, opening stock, transfer, and issues</li>
+    </ul>
+    <h3>Movement</h3>
+    <ul>
+      <li>Delivery and returnable challans</li>
+      <li>Gate security and gate inward</li>
+      <li>Dispatch</li>
+      <li>Export and shipping register</li>
+    </ul>
+    <h3>Service, rental, and plant</h3>
+    <ul>
+      <li>Service desk and field service</li>
+      <li>AMC and CMC</li>
+      <li>Rental fleet, calendar, bookings, billing, and settlement</li>
+      <li>Fixed assets and equipment history</li>
+      <li>Projects</li>
+      <li>Oil sample and test lab</li>
+      <li>HR employees, attendance, and leave on the HR screen</li>
+      <li>Expenses</li>
+    </ul>
+  </div>
+</section>
+
+<section class="sheet">
+  <header class="bar">
+    <div class="brand">Sumesh Petroleum ERP</div>
+    <div class="meta">Features present · finance, reports, control</div>
+  </header>
+  <h2>Finance and control</h2>
+  <ul>
+    <li>General ledger: accounts, journals, and posted supplier-bill journals when the accounts exist</li>
+    <li>GST calculated on the server from the customer place of supply</li>
+    <li>Document numbers for invoices, proformas, receipts, credit notes, debit notes, and journals</li>
+    <li>Audit log of creates, approvals, credit notes, and debit notes</li>
+    <li>Users, roles, and server-side permissions. A super admin can pass every permission check</li>
+    <li>Customer portal login after the portal user is seeded</li>
+    <li>Documents and templates</li>
+    <li>Company and branch settings</li>
+  </ul>
+
+  <h2>Reports that run on saved data</h2>
+  <div class="cols">
+    <ul>
+      <li>Sales register and sales summary</li>
+      <li>Sales activity: inquiries, quotations, orders, tax invoices</li>
+      <li>Quotation summary and sales order summary</li>
+      <li>Delay quotation and delivery analysis</li>
+      <li>GST sales and GST purchase</li>
+      <li>Purchase summary and purchase register</li>
+      <li>Stock summary</li>
+      <li>Outstanding and receivables ageing</li>
+      <li>Profitability from sales lines and standard cost</li>
+      <li>Despatch summary</li>
+      <li>Party list and item list</li>
+      <li>Work order list and work order shortage</li>
+      <li>Rental register and service history</li>
+      <li>ITC-04 job-work report from challan records</li>
+    </ul>
+  </div>
+  <p>Each report can be opened from Reports, filtered, and downloaded as CSV or Excel.</p>
+
+  <h2>Assistance that stays with the employee</h2>
+  <ul>
+    <li>The assistant can draft a reminder or other text. The employee reviews it. Nothing is sent or posted by the draft.</li>
+    <li>Predictive cards on Insights are labelled as simulated. They are not a forecast that changes stock or money.</li>
+    <li>Automation checks that are due, including quotation expiry and challan returns, run when someone starts “run due”. There is no background queue.</li>
+  </ul>
+
+  <h2>Count, stated plainly</h2>
+  <table>
+    <tr><th>Item</th><th>Present now</th></tr>
+    <tr><td>Daily sidebar</td><td>9 groups, 43 entries, each opening an existing screen</td></tr>
+    <tr><td>Module directory</td><td>124 catalog rows (001–123 plus 113a). About 72 open a live screen. The rest open a board</td></tr>
+    <tr><td>Smart-brief IDs</td><td>350 registered. 36 verified in the product, 140 have UI, 6 are simulated, 94 still need backend work, 74 are not started</td></tr>
+  </table>
+</section>
+
+<section class="sheet">
+  <header class="bar">
+    <div class="brand">Sumesh Petroleum ERP</div>
+    <div class="meta">What is on a menu and is not a finished connection</div>
+  </header>
+  <h2>Open from the menu, not a completed workflow</h2>
+  <ul>
+    <li>Drawing management opens the engineering board. There is no drawing master with revision control.</li>
+    <li>Production planning and MRP show the production register and a shortage note. They do not build a dated supply schedule.</li>
+    <li>Erection and commissioning opens the QC template screen.</li>
+    <li>WhatsApp and email keep a draft. They do not send through the WhatsApp Business API.</li>
+    <li>E-invoice fields can be stored. Filing an IRN or an e-way bill with the government portal is not connected.</li>
+  </ul>
+
+  <h2>Not connected</h2>
+  <ul>
+    <li>IndiaMART lead capture</li>
+    <li>Durable OCR of vendor bills or drawings</li>
+    <li>Tally or another outside book as a live sync</li>
+    <li>A model that predicts and then posts a document</li>
+    <li>Level-5 autonomy, where the software would approve or post without a person</li>
+  </ul>
+
+  <div class="note">
+    The book of record for a document in this software is the row saved in PostgreSQL: the sales order, the stock movement, the invoice, the receipt, or the journal. A proforma and a gate inward receipt are saved, and they are excluded from sales and from stock on purpose.
+  </div>
+  <p class="small">Prepared from the running application on 15 December 2026. Paths: sales orders, proforma, invoices, purchase, production, service requests, rentals, challans, gate, reports, and accounting.</p>
+</section>
+
+</body>
+</html>

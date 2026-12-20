@@ -1,0 +1,6 @@
+-- Phase 2 hardening (applied via prisma db push; kept for history)
+-- Additive models: OrderMilestone, DrawingApproval, MaterialIssue(+lines),
+-- FinishedGoodsReceipt, CalibrationRecord, Tender, VendorRating, VendorPriceHistory,
+-- CommissioningReport; Quotation revisions; SO PO/drawing fields; Lead SLA fields;
+-- User.customerId; Payment.tdsAmount; InvoiceType CREDIT_NOTE/DEBIT_NOTE;
+-- SalesOrderStatus PARTIALLY_DISPATCHED.
