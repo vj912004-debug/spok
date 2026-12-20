@@ -4,6 +4,7 @@ import {
   ageing, dec, formatDate, gstr1, gstr3b, money2, profitAndLoss, todayIst, trialBalance,
   type AccountType, type GstDoc,
 } from '@sumesh/domain';
+import { NON_TRADING_KINDS } from '@sumesh/domain';
 import { PrismaService } from '../../prisma/prisma.service.js';
 import { BusinessError, notFound } from '../../core/business-error.js';
 import { type Ctx } from '../../core/company-context.js';
@@ -154,7 +155,7 @@ export class FinanceService {
 
   private async gstDocs(ctx: Ctx, types: string[], from: string, to: string): Promise<GstDoc[]> {
     const docs = await this.prisma.doc.findMany({
-      where: { companyId: ctx.companyId, docType: { in: types }, status: { in: LIVE }, docDate: { gte: d0(from), lte: d1(to) } },
+      where: { companyId: ctx.companyId, docType: { in: types }, status: { in: LIVE }, docDate: { gte: d0(from), lte: d1(to) }, OR: [{ kind: null }, { kind: { notIn: [...NON_TRADING_KINDS] } }] },
       include: { lines: { select: { hsn: true, uom: true, qty: true, taxRatePct: true, taxable: true, cgst: true, sgst: true, igst: true } } }, orderBy: [{ docDate: 'asc' }, { docNo: 'asc' }],
     });
     return docs.map((d) => ({

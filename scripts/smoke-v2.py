@@ -93,6 +93,7 @@ if q and 'docNo' in q:
 
 
 TODAY = time.strftime('%Y-%m-%d')
+TODAY_DMY = time.strftime('%d-%m-%Y')
 LATER = time.strftime('%Y-%m-%d', time.localtime(time.time() + 30*86400))
 def doc(t, i): return call('GET', f'/docs/{t}/{i}', expect=200)[1]
 def amt(v): return f'{float(v):.2f}'
@@ -580,7 +581,8 @@ s, mk = call('POST', '/hr/attendance', {'date': TODAY, 'entries': [{'employeeId'
 s, fut = call('POST', '/hr/attendance', {'date': LATER, 'entries': [{'employeeId': vik['employeeId'], 'status': 'PRESENT'}]}, expect=400)
 check('attendance cannot be marked in the future', 'future' in (fut.get('message') or ''), fut)
 import datetime as _d2
-nxt = _d2.date.today().replace(day=1) + _d2.timedelta(days=366 * (1 + int(SUF) % 60) + 7 * (int(SUF) // 60 % 40))  # a different week each run, spread over years so the yearly allowance is not used up
+import random as _rnd
+nxt = _d2.date(_rnd.randint(2030, 2400), _rnd.randint(1, 11), 1)  # a random year each run, so repeated runs do not use up one year's allowance
 while nxt.weekday() != 0: nxt += _d2.timedelta(days=1)
 lv_from, lv_to = nxt.isoformat(), (nxt + _d2.timedelta(days=6)).isoformat()
 s, lv = call('POST', '/hr/leaves', {'leaveType': 'CASUAL', 'from': lv_from, 'to': lv_to, 'reason': 'Family function'}, token=ENG)
@@ -649,6 +651,44 @@ s, lg_s = call('GET', '/assistant/logs', token=SALES)
 check('sales user cannot read the AI log', s in (400, 403), s)
 s, _ = call('POST', '/assistant/chat', {'message': ''})
 check('empty question refused', s == 400, s)
+
+print('phase 10: data import')
+s, kinds = call('GET', '/import/kinds', expect=200)
+check('import kinds include opening data and open documents', {'opening-stock', 'opening-balances', 'doc-SO'} <= {k['kind'] for k in kinds}, [k['kind'] for k in kinds])
+s, tpl = call('GET', '/import/template/doc-SO', raw=True, expect=200)
+check('import template is an xlsx', tpl[:2] == b'PK')
+ccode, scode = cust.get('customerCode'), spare.get('productCode')
+csv = f'Item code *,Store *,Quantity *,Rate *\n{scode},WH-RAW,5,"1,200.50"\nNO-SUCH-{SUF},WH-RAW,1,1\n'.encode()
+s, r1 = upload('/import/opening-stock?dryRun=false', 'os.csv', csv)
+check('a file with one bad row imports nothing', s == 201 and r1['written'] == 0 and r1['errors'][0]['row'] == 3, r1)
+csv = f'Item code *,Store *,Quantity *,Rate *\n{scode},WH-RAW,5,"1,200.50"\n'.encode()
+s, r2 = upload('/import/opening-stock?dryRun=true', 'os.csv', csv)
+check('dry run checks without writing', r2.get('ready') == 1 and r2.get('written') == 0, r2)
+s, r3 = upload('/import/opening-stock?dryRun=false', 'os.csv', csv)
+check('opening stock imported', r3.get('written') == 1, r3)
+s, r4 = upload('/import/opening-stock?dryRun=false', 'os.csv', csv)
+check('opening stock cannot be imported twice', r4.get('written') == 0 and 'already has opening stock' in json.dumps(r4['errors']), r4)
+ob = f'Party type * (CUSTOMER / VENDOR),Party code or GSTIN *,Bill no. *,Bill date *,Due date,Amount outstanding *\nCUSTOMER,{ccode},OLD-{SUF},01-02-2026,03-03-2026,"1,18,000"\n'.encode()
+s, r5 = upload('/import/opening-balances?dryRun=false&cutOver=2026-04-01', 'ob.csv', ob)
+check('outstanding customer bill brought in', r5.get('written') == 1, r5)
+s, obl = call('GET', f'/docs/TI?search=OB/OLD-{SUF}', expect=200)
+obd = obl['items'][0] if obl['items'] else {}
+check('opening bill is approved with the full amount due', obd.get('status') == 'APPROVED' and amt(obd.get('balanceDue', 0)) == '118000.00', obd)
+s, r6 = upload('/import/opening-balances?dryRun=false&cutOver=2026-04-01', 'ob.csv', ob)
+check('the same bill is refused the second time', r6.get('written') == 0, r6)
+so = (f'Reference *,Date *,Customer code or GSTIN *,Delivery date * [deliveryDate],Item code,Description,Quantity,Rate,GST %\n'
+      f'IMP-{SUF},{TODAY_DMY},{ccode},31-03-2027,{scode},,2,4500,18\nIMP-{SUF},{TODAY_DMY},{ccode},31-03-2027,,Installation,1,15000,18\n').encode()
+s, r7 = upload('/import/doc-SO?dryRun=false', 'so.csv', so)
+check('open sales order imported as one draft with two lines', r7.get('written') == 1, r7)
+if r7.get('created'):
+    d7 = doc('SO', r7['created'][0]['id'])
+    check('imported order is a draft', d7['status'] == 'DRAFT' and len(d7['lines']) == 2, d7['status'])
+s, r8 = upload('/import/doc-SO?dryRun=false', 'so.csv', so)
+check('same reference is not imported twice', r8.get('written') == 0, r8)
+s, lg = call('POST', '/import/legacy', expect=201)
+check('legacy archive dry run counts old tables', 'Invoice' in lg.get('byTable', {}), lg)
+s, r9 = upload('/import/opening-stock?dryRun=true', 'os.csv', csv, token=SALES)
+check('sales user cannot import opening stock', s == 403, s)
 
 print('permissions')
 sales = login('rahul.sharma@sumeshpetroleum.com', 'Sales@123')

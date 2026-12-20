@@ -756,3 +756,81 @@ Automated checks:
 - Answers arrive whole, not streamed; a long lookup shows "Looking it up…".
 - The assistant does not read uploaded PDFs, such as a customer PO, for drafting yet.
 - There is no monthly budget cap per user. Watch the token totals in the AI log.
+
+---
+
+## Phase 10 — Data migration, testing, performance, deployment
+
+### What was built
+
+- **Data import screen** (Settings → Data import, module `apps/api/src/modules/import`). Every import offers:
+  - an Excel template
+  - `.xlsx` or `.csv` upload
+  - a dry run that checks every row and writes nothing
+  - all-or-nothing: if any row is wrong, nothing is written and the problems are listed by row
+  - an audit entry
+  - duplicate protection: the same bill, opening-stock line or document reference is refused the second time
+
+  Parsing rules live in `packages/domain/src/importing.ts`:
+  - CSV with quotes
+  - dates as DD-MM-YYYY, DD/MM/YY, 15-Mar-2026 or Excel serial
+  - Indian amounts such as `1,18,000`
+  - headers matched loosely
+
+  The import kinds:
+  - **Opening stock** (`stores:create`): item code, store, quantity, rate, batch and serial, dated the cut-over date. Serial-numbered items need one row per serial.
+  - **Outstanding receivables and payables** (`finance:create`): each unpaid ST-ERP invoice or bill becomes an approved opening bill, `OB/<bill no.>`, with `kind = OPENING`.
+    - It shows in ageing and party statements, and receipts and payments settle it like any bill.
+    - It posts Debtors Dr / Capital Cr, or Capital Dr / Creditors Cr (`postingFor` in `ledger.ts`, with a test).
+    - It is left out of GSTR-1/3B, dashboard sales and insights, because that GST was filed from ST-ERP.
+  - **Open documents**: sales orders, POs, rental agreements, AMCs, quotations, enquiries and leads.
+    - Rows with the same Reference become one document. Customers and vendors are matched by code, GSTIN or name; items by code; machines by serial.
+    - Each comes in as a **draft** through the document engine, with the usual numbering, tax and permission checks (`module:create`). A person checks and submits it.
+  - **Old tables of this database**: Lead, Quotation, SalesOrder, Invoice and PurchaseOrder are copied into the document engine as a read-only archive (`kind = LEGACY`, numbers `L/…`, status Closed or Cancelled).
+    - They are linked to the customer and searchable. They post nothing and are not in GST returns.
+    - Running it again copies nothing twice (`settings:edit`).
+- **Performance.** The demo database was copied and grown to 120,000 documents and 240,000 lines, and the main endpoints timed:
+  - Document lists, search, ageing, stock and the dashboard summary took 20–110 ms. Insights took 350 ms.
+  - Dashboard alerts took 15 s. The cause was the rent billing due list, which ran several queries per live dispatch (1,220 of them), including a JSON search over every rent invoice each time. It now loads billed-up-to dates and agreements once per list, reads machine names once per dispatch and runs 8 dispatches at a time: 13.9 s → 1.6 s, with byte-identical output.
+  - The AMC due list now counts tickets in one query: 1.7 s → 0.06 s, also identical.
+  - Alerts now take 1.2 s.
+  - The existing indexes were enough, so no new migration was needed.
+- **Testing.**
+  - `scripts/ui-smoke.cjs` (Playwright) signs in, opens 17 main screens and checks Ctrl+K. It fails on any page error, console error or missing heading.
+  - `smoke-v2.py` has 14 new Phase 10 checks.
+  - The demo script has an import step.
+  - An HR smoke check that failed after many runs on one database (the yearly leave allowance was used up) now picks a random year.
+- **Deployment guide** `docs/DEPLOYMENT.md`:
+  - every environment variable and where its secret comes from
+  - install, upgrade (`npm run db:deploy`, a new script running `prisma migrate deploy`), systemd and nginx with HTTPS
+  - background jobs on one instance only, or `*_JOB=off` on the others
+  - nightly `pg_dump` and upload backups, with restore steps
+  - the ST-ERP cut-over checklist
+  - post-deploy checks and the measured timings
+
+### How to test
+
+1. Open **Settings → Data import**, choose *Outstanding receivables and payables*, download the template and fill two rows:
+   - one with a real customer code
+   - one with a wrong code
+2. Click **Check file**: row 3 is listed as a problem and nothing is written.
+3. Remove the bad row and check again, then click **Import 1 row(s)**.
+4. Open **Finance → Ageing**: the bill `OB/…` is there. **Statutory → GST** for that month does not include it.
+5. Choose *Open sales orders* and import two rows with the same Reference: one draft SO with two lines opens from the result link.
+6. In *Old records in this database*, click **Count**, then **Copy to archive**. Search for `L/INV` with Ctrl+K.
+
+Automated checks:
+
+```bash
+npm test                                                  # domain 134 (7 new import + 1 opening posting), API 12
+python3 scripts/smoke-v2.py http://127.0.0.1:4000/api     # 14 new Phase 10 checks
+node scripts/ui-smoke.cjs http://127.0.0.1:3000           # every main screen, no page errors
+python3 scripts/demo-v2.py                                # includes an import step
+```
+
+### Known gaps
+
+- Opening stock adds quantities and value to the stores but posts no journal: there is no inventory account yet. Post the opening journal by hand if needed.
+- Open documents come in as drafts. Running rentals and AMCs need their dispatch and visit history entered from the cut-over onward. Past rent invoices and visits are not imported.
+- Pre-v2 AMC contracts and service records are not archived; only leads, quotations, sales orders, invoices and POs are. The demo database had only one old AMC.
+- Imports run inside a single transaction, with a 5-minute limit and up to 5,000 rows per file. Split larger files.

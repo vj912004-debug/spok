@@ -181,7 +181,7 @@ export class EngageService implements OnModuleInit, OnModuleDestroy {
     const out: Record<string, unknown> = { asOf: today };
     if (can('billing:view') || can('finance:view') || can('sales:view')) {
       const start = `${Number(today.slice(0, 4)) - 1}-${today.slice(5, 7)}-01`;
-      const docs = await this.prisma.doc.findMany({ where: { companyId: ctx.companyId, docType: { in: ['TI', 'CN'] }, status: { in: LIVE }, docDate: { gte: d0(start) } }, select: { docType: true, docDate: true, taxableTotal: true, kind: true, customerId: true, partyName: true } });
+      const docs = await this.prisma.doc.findMany({ where: { companyId: ctx.companyId, docType: { in: ['TI', 'CN'] }, status: { in: LIVE }, docDate: { gte: d0(start) }, OR: [{ kind: null }, { kind: { notIn: ['OPENING', 'LEGACY'] } }] }, select: { docType: true, docDate: true, taxableTotal: true, kind: true, customerId: true, partyName: true } });
       const months: { month: string; sales: string; rent: string; service: string }[] = [];
       for (let i = 12; i >= 0; i--) {
         const d = new Date(Date.UTC(Number(today.slice(0, 4)), Number(today.slice(5, 7)) - 1 - i, 1));

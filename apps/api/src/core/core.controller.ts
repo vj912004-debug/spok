@@ -89,7 +89,7 @@ export class CoreController {
     const [byType, machines, sales, receivable, openQuotes] = await Promise.all([
       this.prisma.doc.groupBy({ by: ['docType', 'status'], where: { companyId: c, status: { in: ['DRAFT', 'SUBMITTED', 'APPROVED'] } }, _count: true }),
       this.prisma.machine.groupBy({ by: ['status'], _count: true }),
-      this.prisma.doc.aggregate({ where: { companyId: c, docType: 'TI', status: { in: ['APPROVED', 'CLOSED'] }, docDate: { gte: fyStart } }, _sum: { taxableTotal: true } }),
+      this.prisma.doc.aggregate({ where: { companyId: c, docType: 'TI', status: { in: ['APPROVED', 'CLOSED'] }, docDate: { gte: fyStart }, OR: [{ kind: null }, { kind: { notIn: ['OPENING', 'LEGACY'] } }] }, _sum: { taxableTotal: true } }),
       this.prisma.doc.aggregate({ where: { companyId: c, docType: 'TI', status: 'APPROVED' }, _sum: { balanceDue: true } }),
       this.prisma.doc.aggregate({ where: { companyId: c, docType: 'QTN', status: 'APPROVED', convertState: 'NONE', OR: [{ stage: null }, { stage: { notIn: ['REVISED', 'LOST'] } }] }, _sum: { grandTotal: true }, _count: true }),
     ]);

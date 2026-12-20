@@ -99,4 +99,12 @@ describe('HR basics', () => {
   it('attendance summary counts half days as 0.5', () => {
     expect(attendanceSummary([{ date: 'a', status: 'PRESENT' }, { date: 'b', status: 'HALF_DAY' }, { date: 'c', status: 'LEAVE' }, { date: 'd', status: 'ABSENT' }]).days).toBe(2.5);
   });
+  it('opening balances post against capital, with no income or GST', () => {
+    const base = { docNo: 'OB/1', taxableTotal: 0, cgstTotal: 0, sgstTotal: 0, igstTotal: 0, grandTotal: '125000.50', lines: [], kind: 'OPENING' };
+    const ti = postingFor({ ...base, docType: 'TI', customerId: 'c1' });
+    expect(ti.map((p) => [p.key, p.debit, p.credit])).toEqual([['DEBTORS', '125000.50', '0.00'], ['CAPITAL', '0.00', '125000.50']]);
+    expect(ti[0]!.partyId).toBe('c1');
+    const pb = postingFor({ ...base, docType: 'PB', vendorId: 'v1' });
+    expect(pb.map((p) => [p.key, p.debit, p.credit])).toEqual([['CAPITAL', '125000.50', '0.00'], ['CREDITORS', '0.00', '125000.50']]);
+  });
 });

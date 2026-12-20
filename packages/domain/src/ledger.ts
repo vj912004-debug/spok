@@ -42,6 +42,9 @@ export const CHART: ChartAccount[] = [
   { code: '5900', name: 'Round off', type: 'EXPENSE', key: 'ROUND_OFF', group: 'Indirect expenses' },
 ];
 
+/** Kinds that are not trade of the period: opening balances and the archive of the old system. Kept out of GST returns and sales figures. */
+export const NON_TRADING_KINDS = ['OPENING', 'LEGACY'] as const;
+
 export type CostCentre = 'MFG' | 'RENTAL' | 'SERVICE' | 'ADMIN';
 
 /** A journal line: `key` is a control-account systemKey, `code` a ledger code (journal vouchers). */
@@ -108,6 +111,14 @@ export function postingFor(d: PostDoc): Posting[] {
   const vend = { partyType: 'VENDOR' as const, partyId: d.vendorId ?? null };
   const centre = costCentreOf(d.docType, d.kind);
   const tds = dec(d.tdsAmount);
+  // Archived history from the old system: never posted.
+  if (d.kind === 'LEGACY') return [];
+  // Opening balances brought in by the import tool: the party balance against the capital account, no income or GST.
+  if (d.kind === 'OPENING') {
+    const amt = dec(d.grandTotal);
+    if (d.docType === 'TI' || d.docType === 'DN') return balance([P('DEBTORS', amt, 0, cust), P('CAPITAL', 0, amt, { description: 'Opening balance' })], d.docNo);
+    if (d.docType === 'PB') return balance([P('CAPITAL', amt, 0, { description: 'Opening balance' }), P('CREDITORS', 0, amt, vend)], d.docNo);
+  }
   switch (d.docType) {
     case 'TI': case 'DN': case 'CN': {
       const sign = d.docType === 'CN' ? -1 : 1;

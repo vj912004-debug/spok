@@ -323,10 +323,16 @@ export class ServiceService implements OnModuleInit, OnModuleDestroy {
     const notice = Number(await this.settings.get('amc.renewalNoticeDays'));
     const visits: { amcId: string; amcNo: string; customer: string | null; no: number; due: string; overdue: boolean }[] = [];
     const renewals: { amcId: string; amcNo: string; customer: string | null; endDate: string; daysLeft: number; expired: boolean }[] = [];
+    // service tickets raised against each AMC, counted in one query
+    const madeBy = new Map<string, number>();
+    if (amcs.length) {
+      const sts = await this.prisma.doc.findMany({ where: { docType: 'ST', status: { not: 'CANCELLED' }, data: { path: ['amcId'], not: Prisma.AnyNull } }, select: { data: true } });
+      for (const t of sts) { const id = String(dataOf(t).amcId ?? ''); if (id) madeBy.set(id, (madeBy.get(id) ?? 0) + 1); }
+    }
     for (const a of amcs) {
       const d = dataOf(a);
       const plan = (d.visitPlan as string[] | undefined) ?? [];
-      const made = await this.prisma.doc.count({ where: { docType: 'ST', status: { not: 'CANCELLED' }, data: { path: ['amcId'], equals: a.id } } });
+      const made = madeBy.get(a.id) ?? 0;
       plan.forEach((v, i) => { if (i >= made && v <= horizon) visits.push({ amcId: a.id, amcNo: a.docNo, customer: a.partyName, no: i + 1, due: v, overdue: v < today }); });
       const r = amcRenewal(String(d.endDate), today, notice);
       if (r.due || (r.expired && r.daysLeft > -60)) renewals.push({ amcId: a.id, amcNo: a.docNo, customer: a.partyName, endDate: String(d.endDate), daysLeft: r.daysLeft, expired: r.expired });

@@ -14,6 +14,7 @@
     "build": "npm run build -w @sumesh/domain && npm run build -w @sumesh/database && npm run build -w api && npm run build -w web",
     "db:generate": "npm run generate -w @sumesh/database",
     "db:migrate": "npm run migrate -w @sumesh/database",
+    "db:deploy": "npm run migrate:deploy -w @sumesh/database",
     "db:seed": "npm run seed -w @sumesh/database",
     "db:up": "npm run start:pg -w @sumesh/database",
     "db:studio": "npm run studio -w @sumesh/database",

@@ -53,7 +53,7 @@ describe('AssistantService (Claude tool loop)', () => {
     const search = { search: vi.fn(async () => [{ kind: 'customer', label: 'Gujarat Power Transmission Ltd.', sub: 'GSTIN 24AABCG1234A1ZJ', href: '/masters/customers/cust1' }]) };
     svc = new AssistantService(prisma as any, engine, search as any, {} as any, {} as any, {} as any, {} as any);
     create = vi.fn();
-    svc.useClient({ beta: { messages: { create } } });
+    svc.useClient({ beta: { messages: { create: create as any } } });
   });
 
   it('looks things up, proposes a draft, and saves nothing until the user confirms', async () => {

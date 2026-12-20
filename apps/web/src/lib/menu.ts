@@ -48,5 +48,6 @@ export const MENU: MenuGroup[] = [
     { label: 'Business rules', href: '/settings/rules', perm: 'settings:view' },
     { label: 'Users & company access', href: '/settings/users', perm: 'users:view' },
     { label: 'AI settings', href: '/settings/ai', perm: 'roles:view' },
+    { label: 'Data import', href: '/settings/import', perm: 'settings:view' },
   ] },
 ];

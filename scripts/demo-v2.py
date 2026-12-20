@@ -154,4 +154,22 @@ try:
     print(f"  {qtn['docNo']} sent ({w['mode']}) · {len(al)} alert(s): {', '.join(a['title'] for a in al[:3])} · digest to {dg['users']} user(s)")
 except SystemExit as e:
     print('  stopped:', e)
+print('Data import: an outstanding ST-ERP bill brought in (dry run, then import) and the old-table archive count')
+try:
+    import uuid
+    def upload(path, name, content):
+        b = uuid.uuid4().hex
+        body = (f'--{b}\r\nContent-Disposition: form-data; name="file"; filename="{name}"\r\nContent-Type: text/csv\r\n\r\n').encode() + content + f'\r\n--{b}--\r\n'.encode()
+        req = urllib.request.Request(BASE + path, method='POST', data=body, headers={'Content-Type': f'multipart/form-data; boundary={b}', 'Authorization': f'Bearer {TOKEN}', 'x-company-id': COMPANY})
+        try:
+            with urllib.request.urlopen(req) as r: return json.loads(r.read())
+        except urllib.error.HTTPError as e: raise SystemExit(f'POST {path} -> {e.code}: {e.read()[:300]!r}')
+    code = call('GET', f"/masters/customers/{cust['id']}").get('customerCode')
+    csv = f'Party type,Party code or GSTIN,Bill no.,Bill date,Due date,Amount outstanding\nCUSTOMER,{code},STERP/{int(time.time()) % 100000},15-03-2026,14-04-2026,"2,36,000"\n'.encode()
+    dry = upload('/import/opening-balances?dryRun=true&cutOver=2026-04-01', 'ob.csv', csv)
+    done = upload('/import/opening-balances?dryRun=false&cutOver=2026-04-01', 'ob.csv', csv)
+    lg = call('POST', '/import/legacy')
+    print(f"  checked {dry['ready']} ready / {len(dry['errors'])} with problems → {done['note']} · old tables: " + ', '.join(f"{k} {v['found']}" for k, v in lg['byTable'].items()))
+except SystemExit as e:
+    print('  stopped:', e)
 print('Done.')

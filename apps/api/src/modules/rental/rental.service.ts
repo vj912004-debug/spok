@@ -35,6 +35,8 @@ export type RentDue = {
  * and rent invoices raised every billing period, in arrears, until the machine is returned. A daily
  * job raises the due invoices as drafts for accounts (or submits them when `rent.autoSubmit` is true).
  */
+type DuePreload = { billed: Map<string, string>; ras: Map<string, DocWithLines> };
+
 @Injectable()
 export class RentalService implements OnModuleInit, OnModuleDestroy {
   private readonly log = new Logger('RentBilling');
@@ -299,15 +301,29 @@ export class RentalService implements OnModuleInit, OnModuleDestroy {
     return invs.map((i) => str(dataOf(i).periodTo)).filter((x): x is string => !!x).sort().at(-1) ?? null;
   }
 
+  /** For a list of dispatches: rent billed so far and their agreements, in two queries instead of two per dispatch. */
+  private async preload(rdcs: DocWithLines[]): Promise<DuePreload> {
+    const billed = new Map<string, string>();
+    const invs = await this.prisma.doc.findMany({ where: { docType: 'TI', kind: 'RENT', status: { not: 'CANCELLED' } }, select: { data: true } });
+    for (const i of invs) {
+      const rdcId = str(dataOf(i).rdcId), to = str(dataOf(i).periodTo);
+      if (rdcId && to && (!billed.has(rdcId) || billed.get(rdcId)! < to)) billed.set(rdcId, to);
+    }
+    const raIds = [...new Set(rdcs.map((r) => str(dataOf(r).raId)).filter((x): x is string => !!x))];
+    const ras = new Map((await this.prisma.doc.findMany({ where: { id: { in: raIds } }, include: { lines: true } })).map((r) => [r.id, r] as const));
+    return { billed, ras };
+  }
+
   /** What is due on one rental dispatch as of a date. */
-  async dueFor(db: Db, rdc: DocWithLines, asOf: string): Promise<RentDue | null> {
-    const ra = await this.agreementOf(db, rdc);
+  async dueFor(db: Db, rdc: DocWithLines, asOf: string, pre?: DuePreload): Promise<RentDue | null> {
+    const raId = str(dataOf(rdc).raId);
+    const ra = (pre && raId ? pre.ras.get(raId) : undefined) ?? await this.agreementOf(db, rdc);
     if (!ra) return null;
     const start = String(dataOf(rdc).dispatchDate ?? iso(rdc.docDate));
     const returns = await this.returnsOf(db, rdc);
     const allBack = rdc.lines.length > 0 && rdc.lines.every((l) => returns.has(l.id));
     const returnDate = allBack ? [...returns.values()].sort().at(-1)! : null;
-    const billed = await this.billedUpTo(db, rdc.id);
+    const billed = pre ? (pre.billed.get(rdc.id) ?? null) : await this.billedUpTo(db, rdc.id);
     const cycle = (str(dataOf(ra).billingDay) ?? 'MONTH_END') as BillingCycle;
     const periods = periodsDue({ start, cycle, billedUpTo: billed, returnDate, asOf });
     const out: RentDue['periods'] = [];
@@ -323,6 +339,8 @@ export class RentalService implements OnModuleInit, OnModuleDestroy {
     const lines: NonNullable<DocInput['lines']> = [];
     const raD = dataOf(ra);
     const period = `${formatDate(p.from)} to ${formatDate(p.to)}`;
+    const machineIds = rdc.lines.map((l) => l.machineId).filter((x): x is string => !!x);
+    const machines = new Map((machineIds.length ? await db.machine.findMany({ where: { id: { in: machineIds } }, select: { id: true, serialNumber: true, name: true } }) : []).map((m) => [m.id, m] as const));
     for (const l of rdc.lines) {
       const raLine = ra.lines.find((x) => x.id === l.sourceLineId) ?? ra.lines.find((x) => x.machineId === l.machineId);
       if (!raLine) throw new BusinessError(`Dispatch line ${l.lineNo} is not on agreement ${ra.docNo}: no rent rate.`);
@@ -333,7 +351,7 @@ export class RentalService implements OnModuleInit, OnModuleDestroy {
       if (!days) continue;
       const basis = (str(dataOf(raLine).basis) ?? 'MONTH') as RentBasis;
       const amount = rentCharge(basis, raLine.rate.toString(), days, p.cycleDays);
-      const m = l.machineId ? await db.machine.findUnique({ where: { id: l.machineId }, select: { serialNumber: true, name: true } }) : null;
+      const m = l.machineId ? machines.get(l.machineId) ?? null : null;
       lines.push({
         itemId: raLine.itemId, description: `Rent: ${m?.name ?? raLine.description} Sr. ${m?.serialNumber ?? ''} — ${period} (${days} day${days > 1 ? 's' : ''})`,
         hsn: raLine.hsn ?? RENT_SAC, uom: 'LOT', qty: '1', rate: amount, taxRatePct: raLine.taxRatePct.toString(), machineId: l.machineId, sourceLineId: l.id,
@@ -397,10 +415,12 @@ export class RentalService implements OnModuleInit, OnModuleDestroy {
   async dueList(ctx: Ctx, asOf = todayIst()) {
     this.engine.assertCan(ctx, 'TI', 'view');
     const rdcs = await this.prisma.doc.findMany({ where: { companyId: ctx.companyId, docType: 'RDC', status: { in: LIVE } }, include: { lines: true }, orderBy: { docDate: 'asc' } });
+    const pre = await this.preload(rdcs);
     const rows: (RentDue & { onRent: boolean })[] = [];
-    for (const r of rdcs) {
-      const d = await this.dueFor(this.prisma, r, asOf);
-      if (d) rows.push({ ...d, onRent: !d.returnDate });
+    // a few at a time: one dispatch is several small queries
+    for (let i = 0; i < rdcs.length; i += 8) {
+      const part = await Promise.all(rdcs.slice(i, i + 8).map((r) => this.dueFor(this.prisma, r, asOf, pre)));
+      for (const d of part) if (d) rows.push({ ...d, onRent: !d.returnDate });
     }
     return { asOf, rows: rows.filter((r) => r.onRent || r.periods.length), autoSubmit: await this.settings.bool('rent.autoSubmit') };
   }
