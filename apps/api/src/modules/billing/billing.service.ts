@@ -41,7 +41,7 @@ export class BillingService implements OnModuleInit {
     this.engine.register('TI', {
       onApproved: async (tx, ctx, doc) => {
         for (const l of doc.lines) {
-          if (!l.machineId || doc.kind === 'RENT' || doc.kind === 'SERVICE' || doc.kind === 'AMC') continue;
+          if (!l.machineId || !['MACHINE', 'USED_MACHINE', null].includes(doc.kind)) continue;
           await tx.machine.update({ where: { id: l.machineId }, data: { ownershipType: 'SOLD', currentCustomerId: doc.customerId } });
           await this.timeline.record(tx, l.machineId, { eventType: 'SOLD', title: `Sold to ${doc.partyName ?? 'customer'} (${doc.docNo})`, docType: 'TI', docId: doc.id, docNo: doc.docNo, actorId: ctx.user.id, amountKind: 'REVENUE', amount: l.taxable.toString() });
         }

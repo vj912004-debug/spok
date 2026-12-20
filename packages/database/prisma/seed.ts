@@ -1146,6 +1146,7 @@ async function seedV2(adminIdP: Promise<string>) {
   await prisma.numberSeries.upsert({ where: { documentType: 'EQUIPMENT' }, update: {}, create: { documentType: 'EQUIPMENT', prefix: 'EQP', yearPrefix: false, nextNumber: max + 1, padLength: 4 } });
 
   await seedPhase3(fg?.id ?? null);
+  await seedPhase5();
 }
 
 /** Phase 3 demo: bought-out components with reorder levels, a BOM for the 6000 LPH machine and opening stock. */
@@ -1196,4 +1197,16 @@ async function seedPhase3(machineProductId: string | null) {
       create: { companyId: 'co_sp_pvt', itemId, warehouseId: raw.id, qty, value: qty * rate },
     });
   }
+}
+
+/** Phase 5: rent charge item (SAC 997319) so rental agreements and rent invoices carry the right SAC. */
+async function seedPhase5() {
+  await prisma.product.upsert({
+    where: { productCode: 'RENT-OFM' },
+    update: {},
+    create: { productCode: 'RENT-OFM', name: 'Rent — oil filtration machine', productType: 'RENT', uom: 'MONTH', hsnCode: '997319', gstRate: 18, sellingPrice: 185000, description: 'Hire charges of transformer oil filtration machine (without operator)' },
+  });
+  // rental fleet machines with no location are kept in the rental yard
+  const yard = await prisma.warehouse.findFirst({ where: { kind: 'RENTAL_YARD' } });
+  if (yard) await prisma.machine.updateMany({ where: { ownershipType: 'RENTAL_FLEET', warehouseId: null, status: 'AVAILABLE' }, data: { warehouseId: yard.id } });
 }

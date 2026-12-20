@@ -9,6 +9,7 @@ import { MastersModule } from './masters/masters.module.js';
 import { SalesModule } from './modules/sales/sales.module.js';
 import { PurchaseModule } from './modules/purchase/purchase.module.js';
 import { BillingModule } from './modules/billing/billing.module.js';
+import { RentalModule } from './modules/rental/rental.module.js';
 
 @Module({
   imports: [
@@ -21,6 +22,7 @@ import { BillingModule } from './modules/billing/billing.module.js';
     SalesModule,
     PurchaseModule,
     BillingModule,
+    RentalModule,
     AiModule,
   ],
 })

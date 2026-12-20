@@ -21,6 +21,8 @@ export const SETTING_DEFAULTS = {
   'fat.flowMinPct': '90',
   /** goods value above which an e-way bill is needed */
   'ewb.threshold': '50000',
+  /** rent invoices raised by the daily job: false = drafts for accounts to check, true = submitted */
+  'rent.autoSubmit': 'false',
 } as const;
 export type SettingKey = keyof typeof SETTING_DEFAULTS;
 

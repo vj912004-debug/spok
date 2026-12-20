@@ -100,4 +100,20 @@ try:
     print(f'  {so2["docNo"]} → {jc["docNo"]} → {fat["docNo"]} → {tc["docNo"]} → {pl["docNo"]} → {dc["docNo"]} → {ti2["docNo"]}{extra} → {icr["docNo"]}')
 except SystemExit as e:
     print('  stopped:', e)
+
+print('Rental lane: agreement → deposit → dispatch from yard → monthly rent invoices (machine stays on rent)')
+try:
+    free = [m for m in call('GET', '/rental/availability') if m['free']]
+    if not free: raise SystemExit('no free machine in the rental yard')
+    rent = first('product', 'RENT-OFM')
+    start = time.strftime('%Y-%m-05', time.localtime(time.time() - 40 * 86400))
+    ra = submit('RA', call('POST', '/docs/RA', {'customerId': cust['id'], 'fields': {'startDate': start, 'endDate': LATER, 'minDays': 30, 'deposit': '200000', 'billingDay': 'MONTH_END'},
+        'lines': [{'itemId': rent['id'], 'description': f"Rent — {free[0]['name']}", 'qty': '1', 'rate': free[0]['monthlyRate'] if float(free[0]['monthlyRate']) else '185000', 'taxRatePct': '18', 'machineId': free[0]['id'], 'data': {'basis': 'MONTH'}}]}))
+    sd = submit('SD', convert('RA', ra, 'SD', {'refNo': 'UTR-DEMO-SD'}))
+    rdc = submit('RDC', convert('RA', ra, 'RDC', {'dispatchDate': start, 'vehicleNo': 'GJ06XY4321'}))
+    run = call('POST', '/rental/billing/run', {})
+    mine = [m['docNo'] for m in run['made'] if m['rdcNo'] == rdc['docNo']]
+    print(f'  {ra["docNo"]} → {sd["docNo"]} → {rdc["docNo"]} ({free[0]["serial"]}) → rent invoices {", ".join(mine) or "none due yet"}')
+except SystemExit as e:
+    print('  stopped:', e)
 print('Done.')

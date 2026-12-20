@@ -274,7 +274,7 @@ export const DOC_FORMS: Record<string, DocFormDef> = {
   },
   RA: {
     party: 'customer', lines: true, tax: true, termsCode: 'RENT-STD',
-    lineFields: [{ key: 'basis', label: 'Basis', kind: 'select', options: RENT_BASIS }, { key: 'machineId', label: 'Machine', kind: 'machine' }],
+    lineFields: [{ key: 'basis', label: 'Basis', kind: 'select', options: RENT_BASIS }],
     fields: [
       SITE,
       { key: 'startDate', label: 'Rental from', kind: 'date', required: true },
@@ -287,8 +287,8 @@ export const DOC_FORMS: Record<string, DocFormDef> = {
     ],
   },
   SD: { party: 'customer', lines: false, tax: false, fields: [{ key: 'amount', label: 'Deposit amount', kind: 'money', required: true }, { key: 'kind', label: 'Entry', kind: 'select', col: 'kind', options: o(['RECEIVED', 'Received'], ['REFUNDED', 'Refunded'], ['ADJUSTED', 'Adjusted against invoice']), required: true }, REF('Cheque / UTR no.'), NOTES] },
-  RDC: { party: 'customer', lines: true, tax: false, lineFields: [{ key: 'machineId', label: 'Machine', kind: 'machine' }], fields: [SITE, WH('Dispatch from (rental yard)'), { key: 'vehicleNo', label: 'Vehicle no.', kind: 'text' }, { key: 'dispatchDate', label: 'Dispatch date', kind: 'date', required: true }, NOTES] },
-  RRC: { party: 'customer', lines: true, tax: false, lineFields: [{ key: 'machineId', label: 'Machine', kind: 'machine' }], fields: [WH('Returned to'), { key: 'returnDate', label: 'Return date', kind: 'date', required: true }, { key: 'hourMeter', label: 'Hour meter reading', kind: 'number' }, NOTES] },
+  RDC: { party: 'customer', lines: true, tax: false, fields: [SITE, WH('Dispatch from (rental yard)'), { key: 'vehicleNo', label: 'Vehicle no.', kind: 'text' }, { key: 'dispatchDate', label: 'Dispatch date', kind: 'date', required: true }, NOTES] },
+  RRC: { party: 'customer', lines: true, tax: false, fields: [WH('Returned to'), { key: 'returnDate', label: 'Return date', kind: 'date', required: true }, { key: 'hourMeter', label: 'Hour meter reading', kind: 'number' }, NOTES] },
   RIN: {
     party: 'customer', lines: true, tax: false, linesLabel: 'Checklist',
     lineFields: [{ key: 'result', label: 'Result', kind: 'select', options: o(['OK', 'OK'], ['DAMAGED', 'Damaged'], ['MISSING', 'Missing']) }, { key: 'damageCost', label: 'Damage cost', kind: 'money' }],

@@ -66,7 +66,7 @@ export const MAIN_LANE = 'MAIN';
  * Targets that work on amounts, not quantities: a credit or debit note copies the invoice lines
  * for reference but never uses up their quantity (several price-difference notes are normal).
  */
-export const UNMETERED: Record<string, string[]> = { TI: ['CN', 'DN'] };
+export const UNMETERED: Record<string, string[]> = { TI: ['CN', 'DN'], RDC: ['TI'] };
 export const isMetered = (from: string, to: string) => !UNMETERED[from]?.includes(to);
 export const laneOf = (from: string, to: string): string => (SIDE_LANES[from]?.includes(to) ? to : MAIN_LANE);
 /** Lanes a source has: MAIN (if any target is in it) plus each side lane. */

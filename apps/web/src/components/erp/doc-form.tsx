@@ -18,6 +18,7 @@ import { toast } from './toast';
 import { SalesExtras } from './sales-extras';
 import { PurchaseExtras } from './purchase-extras';
 import { BillingExtras } from './billing-extras';
+import { RentalExtras } from './rental-extras';
 
 export type Line = {
   key: string; id?: string; itemId: string | null; itemLabel?: string | null; description: string; hsn: string; uom: string;
@@ -265,6 +266,7 @@ export function DocForm({ type, id }: { type: string; id: string | null }) {
         {doc ? <SalesExtras doc={doc} reload={load} /> : null}
         {doc ? <PurchaseExtras doc={doc} reload={load} /> : null}
         {doc ? <BillingExtras doc={doc} reload={load} /> : null}
+        {doc ? <RentalExtras doc={doc} /> : null}
 
         {doc ? (
           <div className="grid gap-3 lg:grid-cols-2">

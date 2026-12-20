@@ -385,3 +385,91 @@ Automated checks:
 - The finished-goods receipt does not include labour or overhead. Costing (Phase 7) adds them.
 - IRN on credit / debit notes uses the same panel, but the sandbox does not check them against the original invoice's IRN.
 - The seeded machine item had no HSN; the seed now sets 84212300. Real items need correct HSN codes, or the IRN pre-flight blocks them.
+
+## Phase 5 — Rental
+
+### What was built
+
+**Rules in `packages/domain/src/rental.ts`** (pure, unit-tested):
+- **Rent periods, billed in arrears:**
+  - A period is invoiced once it has ended.
+  - The cycle is the calendar month (part month first) or monthly from the start date, as the agreement says.
+  - Billing continues from the last invoiced date and stops at the return date; nothing is billed after return.
+  - Missed months are caught up, one invoice per period.
+- **Rent charge:**
+  - Monthly rent is pro-rated by days of the cycle: 20 days of October at ₹1,85,000 → ₹1,19,354.84.
+  - Weekly rent is charged by days / 7; daily rent by days.
+  - The minimum hire period is topped up on the machine's last bill at the daily equivalent (monthly ÷ 30).
+- **Availability:**
+  - A machine goes out only if it is in the rental fleet and in the rental yard.
+  - It must be available, reserved for this agreement, or returned, and not booked on another agreement for overlapping dates.
+  - An agreement on rent counts as booked until its machines are returned.
+- **Security deposit is a liability, not income:** held = received − refunded − adjusted. A refund or adjustment can never exceed what is held.
+
+**Engine hooks (`apps/api/src/modules/rental/`):**
+- **Rental agreement:**
+  - Each line needs a machine and a rate. The machine must be in the rental fleet, not sold or retired, and not booked over overlapping dates.
+  - Approval reserves the machine (timeline entry); cancelling releases it.
+- **Security deposit** (RA → SD): defaults to the agreed deposit, and once one is held, to refunding it. The refund / adjust limit is checked on submit.
+- **Returnable dispatch** (RA → RDC):
+  - Defaults to the rental yard with the agreement's machines.
+  - The yard / free / double-booking check runs on submit.
+  - Approval: machine RENTED at the customer site, RENTED_OUT on the timeline, agreement stage ON_RENT.
+- **Return challan** (RDC → RRC):
+  - The return date cannot be before dispatch or in the future.
+  - Approval: machine RETURNED into the yard with the hour meter.
+  - The dispatch and agreement become RETURNED when every machine is back.
+  - The **last rent invoice (up to the return date) is raised at once**.
+- **Return inspection** (RRC → RIN):
+  - Prefilled 6-point checklist; damaged or missing items need a cost.
+  - Approval: the machine becomes DAMAGED (MAINTENANCE on the timeline), or AVAILABLE again.
+  - **Damage invoice** (RIN → TI): kind DAMAGE, the costed items, 18% GST.
+- **Rent invoice** (RDC → TI, kind RENT):
+  - Lines: each machine for its days out, SAC 997319, the agreement's rate and GST; operator charges pro-rated; minimum-hire top-up on the last bill.
+  - The invoice carries the period, dispatch and agreement.
+  - "Billed up to" comes from the live rent invoices, so cancelling one makes that period due again and nothing can be billed twice.
+  - Converting by hand gives the next due period only. A running month is refused.
+- **Monthly auto-billing:**
+  - A job in the API checks every 30 minutes and runs once a day after 06:00 IST, for each company.
+  - Every due period of every dispatch becomes an invoice, made as the system administrator.
+  - Invoices are **drafts for accounts to check** by default; setting `rent.autoSubmit` = true submits them.
+  - Accounts / directors get a notification, and every run is audited.
+  - `RENT_BILLING_JOB=off` turns the job off, e.g. on a second API instance; runs are idempotent anyway.
+  - **Rent billing** (Rental menu) shows what is due on every dispatch, with **Raise due invoices**.
+- **Fleet availability** (Rental menu): every rental machine with status, location, bookings, and free / reason for the dates chosen.
+- **Endpoints:**
+  - `GET rental/availability`
+  - `GET rental/billing/due`
+  - `POST rental/billing/run`
+  - `GET rental/agreements/:id/summary`
+- **Agreement screen:** *Rental status* panel with dispatches (on rent / returned, billed up to, periods due), rent and damage invoices, and the deposit held against the agreed amount.
+- **Seed:** rent item `RENT-OFM` (SAC 997319, 18%). Rental fleet machines without a location are placed in the rental yard.
+- **Fix:** a damage invoice line with a machine no longer records the machine as SOLD (only machine / used-machine invoices do).
+
+### How to test
+
+```bash
+npm run db:seed && npm run build
+python3 scripts/smoke-v2.py && python3 scripts/demo-v2.py
+```
+
+1. Rental → **Fleet availability**: pick dates and see which machines are free.
+2. New **Rental agreement**: start 12-10-2026, a machine from the yard, rent ₹1,85,000 / month, basis *Per month*, deposit ₹2,00,000. Submit. A second agreement for the same machine and dates is refused.
+3. **F9** → *Record security deposit* and submit. **F9** → *Dispatch machine*, dispatch date 12-10-2026, then submit. Try dispatching a machine that is not in the yard: it is refused.
+4. Rental → **Rent billing** shows two periods due (12–31 Oct ₹1,19,354.84, November ₹1,85,000). Press **Raise due invoices**: two draft rent invoices. Press again: nothing more.
+5. From the dispatch, **F9** → *Return challan* today, then submit. The final invoice (1 Dec to today) is created at once, and the agreement shows *billed up to* today.
+6. **F9** → *Return inspection*: mark one item damaged at ₹15,000 and submit. The machine becomes *damaged*. **F9** → *Create damage invoice* gives ₹17,700.
+7. **F9** on the agreement → *Record security deposit* defaults to refunding the ₹2,00,000 held.
+
+Automated checks:
+- Domain: 97 tests, 11 new: periods ×5, charge ×3, availability ×2, deposit.
+- `smoke-v2.py`: 21 new Phase 5 checks.
+- `demo-v2.py`: rental lane with the machine left on rent, so the billing screen has a live row.
+
+### Known gaps
+
+- The deposit is tracked as a liability per agreement. Posting to a ledger account comes with Finance (Phase 7). *Adjusted against invoice* reduces what is held but does not settle the invoice automatically: allocate it through a receipt.
+- Partial returns are billed per machine, by days out. A machine swap mid-rental needs a return plus a new dispatch on the same agreement.
+- The daily job runs inside the API process (no external scheduler). With several API instances, set `RENT_BILLING_JOB=off` on all but one (double runs are harmless but wasteful).
+- Rental quotation → agreement does not carry the machine; it is chosen on the agreement.
+- Rent invoices for machines out on rent across a financial year end are numbered in the year of the invoice date (today), not the period.
