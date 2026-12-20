@@ -305,7 +305,7 @@ export class AiToolsService {
     if (!this.can(user, 'rental:view')) {
       return { tool: 'available_equipment', summary: 'You do not have permission to view rental equipment.' };
     }
-    const items = await this.prisma.rentalEquipment.findMany({
+    const items = await this.prisma.machine.findMany({
       where: { status: 'AVAILABLE' },
       orderBy: { name: 'asc' },
       take: 25,
@@ -324,7 +324,7 @@ export class AiToolsService {
         location: e.currentLocation,
       })),
       citations: items.map((e) => ({
-        type: 'RentalEquipment',
+        type: 'Machine',
         id: e.id,
         label: `${e.equipmentCode} · ${e.name}`,
         href: `/equipment`,
@@ -1253,14 +1253,14 @@ export class AiToolsService {
 
     if (this.can(user, 'rental:view') && (wantsAll || /machine|equipment|rental|available/.test(q))) {
       const status = /available/.test(q) ? 'AVAILABLE' : undefined;
-      const rows = await this.prisma.rentalEquipment.findMany({
+      const rows = await this.prisma.machine.findMany({
         where: status ? { status } : undefined,
         take: 20,
       });
       buckets.equipment = rows;
       citations.push(
         ...rows.map((r) => ({
-          type: 'RentalEquipment',
+          type: 'Machine',
           id: r.id,
           label: r.name,
           href: '/equipment',

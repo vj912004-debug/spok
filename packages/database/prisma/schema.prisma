@@ -62,50 +62,53 @@ model RolePermission {
 }
 
 model User {
-  id                String              @id @default(cuid())
-  email             String              @unique
-  passwordHash      String
-  firstName         String
-  lastName          String
-  phone             String?
-  status            UserStatus          @default(PENDING)
-  roleId            String
-  employeeId        String?             @unique
-  twoFactorEnabled  Boolean             @default(false)
-  twoFactorSecret   String?
-  failedLoginAttempts Int               @default(0)
-  lockedAt          DateTime?
-  lastLoginAt       DateTime?
-  passwordChangedAt DateTime?
-  createdAt         DateTime            @default(now())
-  updatedAt         DateTime            @updatedAt
-  createdById       String?
-  role              Role                @relation(fields: [roleId], references: [id])
-  employee          Employee?           @relation(fields: [employeeId], references: [id])
-  sessions          Session[]
-  passwordResets    PasswordResetToken[]
-  otpCodes          OtpCode[]
-  auditLogs         AuditLog[]          @relation("AuditActor")
-  assignedLeads     Lead[]              @relation("LeadAssignee")
-  createdCustomers  Customer[]          @relation("CustomerCreator")
-  createdVendors    Vendor[]            @relation("VendorCreator")
-  managedProjects   Project[]           @relation("ProjectManager")
-  activityLogs      UserActivity[]
-  activities        Activity[]          @relation("ActivityOwner")
-  quotations        Quotation[]         @relation("QuotationOwner")
-  serviceEngineer   ServiceRequest[]    @relation("ServiceEngineer")
-  uiMode            String              @default("ADVANCED")
-  preferredLocale   String              @default("en")
-  tasksAssigned     UserTask[]          @relation("TaskAssignee")
-  tasksCreated      UserTask[]          @relation("TaskCreator")
-  favourites        UserFavourite[]
-  dashboardPrefs    UserDashboardPreference[]
-  savedListViews    SavedListView[]
-  formDrafts        FormDraft[]
-  recentSearches    RecentSearch[]
-  notificationPrefs NotificationPreference?
-  customerId        String?
-  customer          Customer?           @relation("PortalCustomer", fields: [customerId], references: [id], onDelete: SetNull)
+  id                  String                    @id @default(cuid())
+  email               String                    @unique
+  passwordHash        String
+  firstName           String
+  lastName            String
+  phone               String?
+  status              UserStatus                @default(PENDING)
+  roleId              String
+  employeeId          String?                   @unique
+  twoFactorEnabled    Boolean                   @default(false)
+  twoFactorSecret     String?
+  failedLoginAttempts Int                       @default(0)
+  lockedAt            DateTime?
+  lastLoginAt         DateTime?
+  passwordChangedAt   DateTime?
+  createdAt           DateTime                  @default(now())
+  updatedAt           DateTime                  @updatedAt
+  createdById         String?
+  role                Role                      @relation(fields: [roleId], references: [id])
+  employee            Employee?                 @relation(fields: [employeeId], references: [id])
+  sessions            Session[]
+  passwordResets      PasswordResetToken[]
+  otpCodes            OtpCode[]
+  auditLogs           AuditLog[]                @relation("AuditActor")
+  assignedLeads       Lead[]                    @relation("LeadAssignee")
+  createdCustomers    Customer[]                @relation("CustomerCreator")
+  createdVendors      Vendor[]                  @relation("VendorCreator")
+  managedProjects     Project[]                 @relation("ProjectManager")
+  activityLogs        UserActivity[]
+  activities          Activity[]                @relation("ActivityOwner")
+  quotations          Quotation[]               @relation("QuotationOwner")
+  serviceEngineer     ServiceRequest[]          @relation("ServiceEngineer")
+  uiMode              String                    @default("ADVANCED")
+  preferredLocale     String                    @default("en")
+  tasksAssigned       UserTask[]                @relation("TaskAssignee")
+  tasksCreated        UserTask[]                @relation("TaskCreator")
+  favourites          UserFavourite[]
+  dashboardPrefs      UserDashboardPreference[]
+  savedListViews      SavedListView[]
+  formDrafts          FormDraft[]
+  recentSearches      RecentSearch[]
+  notificationPrefs   NotificationPreference?
+  customerId          String?
+  customer            Customer?                 @relation("PortalCustomer", fields: [customerId], references: [id], onDelete: SetNull)
+
+  serviceVans Warehouse[]   @relation("ServiceVanEngineer")
+  companies   UserCompany[]
 
   @@index([roleId])
   @@index([status])
@@ -178,9 +181,12 @@ model AuditLog {
   createdAt  DateTime @default(now())
   actor      User?    @relation("AuditActor", fields: [actorId], references: [id], onDelete: SetNull)
 
+  companyId String?
+
   @@index([module, createdAt])
   @@index([entityType, entityId])
   @@index([actorId])
+  @@index([companyId, createdAt])
 }
 
 // ─────────────────────────────────────────────
@@ -204,11 +210,11 @@ model Department {
 }
 
 model Employee {
-  id               String         @id @default(cuid())
-  employeeCode     String         @unique
+  id               String             @id @default(cuid())
+  employeeCode     String             @unique
   firstName        String
   lastName         String
-  email            String         @unique
+  email            String             @unique
   phone            String?
   alternatePhone   String?
   dateOfBirth      DateTime?
@@ -220,11 +226,11 @@ model Employee {
   emergencyPhone   String?
   departmentId     String?
   designation      String?
-  employmentType   EmploymentType @default(FULL_TIME)
+  employmentType   EmploymentType     @default(FULL_TIME)
   joinDate         DateTime?
   reportingManager String?
   branch           String?
-  basicSalary      Decimal?       @db.Decimal(14, 2)
+  basicSalary      Decimal?           @db.Decimal(14, 2)
   pan              String?
   uan              String?
   bankName         String?
@@ -232,10 +238,10 @@ model Employee {
   bankIfsc         String?
   skills           String?
   notes            String?
-  isActive         Boolean        @default(true)
-  createdAt        DateTime       @default(now())
-  updatedAt        DateTime       @updatedAt
-  department       Department?    @relation(fields: [departmentId], references: [id])
+  isActive         Boolean            @default(true)
+  createdAt        DateTime           @default(now())
+  updatedAt        DateTime           @updatedAt
+  department       Department?        @relation(fields: [departmentId], references: [id])
   user             User?
   leaveRequests    LeaveRequest[]
   attendance       AttendanceRecord[]
@@ -268,62 +274,62 @@ enum PaymentTerms {
 }
 
 model Customer {
-  id               String            @id @default(cuid())
-  customerCode     String            @unique
-  customerType     String            @default("COMPANY") // COMPANY | INDIVIDUAL
-  companyName      String
-  tradeName        String?
-  gstin            String?
-  pan              String?
-  cin              String?
-  billingAddress   String?
-  billingCity      String?
-  billingState     String?           @default("Gujarat")
-  billingPincode   String?
-  billingCountry   String            @default("India")
-  shippingAddress  String?
-  shippingCity     String?
-  shippingState    String?
-  shippingPincode  String?
-  shippingCountry  String?           @default("India")
-  industry         String?
-  category         CustomerCategory  @default(END_USER)
-  paymentTerms     PaymentTerms      @default(NET_30)
-  creditLimit      Decimal           @default(0) @db.Decimal(14, 2)
-  creditDays       Int               @default(30)
+  id                String               @id @default(cuid())
+  customerCode      String               @unique
+  customerType      String               @default("COMPANY") // COMPANY | INDIVIDUAL
+  companyName       String
+  tradeName         String?
+  gstin             String?
+  pan               String?
+  cin               String?
+  billingAddress    String?
+  billingCity       String?
+  billingState      String?              @default("Gujarat")
+  billingPincode    String?
+  billingCountry    String               @default("India")
+  shippingAddress   String?
+  shippingCity      String?
+  shippingState     String?
+  shippingPincode   String?
+  shippingCountry   String?              @default("India")
+  industry          String?
+  category          CustomerCategory     @default(END_USER)
+  paymentTerms      PaymentTerms         @default(NET_30)
+  creditLimit       Decimal              @default(0) @db.Decimal(14, 2)
+  creditDays        Int                  @default(30)
   businessVerticals Json?
-  accountManagerId String?
-  email            String?
-  phone            String?
-  website          String?
-  notes            String?
-  isActive         Boolean           @default(true)
-  createdById      String?
-  createdAt        DateTime          @default(now())
-  updatedAt        DateTime          @updatedAt
-  createdBy        User?             @relation("CustomerCreator", fields: [createdById], references: [id], onDelete: SetNull)
-  contacts         CustomerContact[]
-  leads            Lead[]
-  activities       Activity[]
-  quotations       Quotation[]
-  salesOrders      SalesOrder[]
-  rentalBookings   RentalBooking[]
-  serviceRequests  ServiceRequest[]
-  amcContracts     AmcContract[]
-  invoices         Invoice[]
-  proformas        ProformaInvoice[]
-  payments         Payment[]
-  transportTrips   TransportTrip[]
-  projects         Project[]
-  contracts        CommercialContract[]
-  sites            CustomerSite[]
-  machinesCurrent  RentalEquipment[]    @relation("MachineCurrentCustomer")
-  portalUsers      User[]               @relation("PortalCustomer")
-  oilSamples       OilSample[]
-  exportOrders     ExportOrder[]
-  emdEntries       EmdLedger[]
-  riskFlag         String?              // NONE | WATCH | HIGH
-  riskNotes        String?
+  accountManagerId  String?
+  email             String?
+  phone             String?
+  website           String?
+  notes             String?
+  isActive          Boolean              @default(true)
+  createdById       String?
+  createdAt         DateTime             @default(now())
+  updatedAt         DateTime             @updatedAt
+  createdBy         User?                @relation("CustomerCreator", fields: [createdById], references: [id], onDelete: SetNull)
+  contacts          CustomerContact[]
+  leads             Lead[]
+  activities        Activity[]
+  quotations        Quotation[]
+  salesOrders       SalesOrder[]
+  rentalBookings    RentalBooking[]
+  serviceRequests   ServiceRequest[]
+  amcContracts      AmcContract[]
+  invoices          Invoice[]
+  proformas         ProformaInvoice[]
+  payments          Payment[]
+  transportTrips    TransportTrip[]
+  projects          Project[]
+  contracts         CommercialContract[]
+  sites             CustomerSite[]
+  machinesCurrent   Machine[]            @relation("MachineCurrentCustomer")
+  portalUsers       User[]               @relation("PortalCustomer")
+  oilSamples        OilSample[]
+  exportOrders      ExportOrder[]
+  emdEntries        EmdLedger[]
+  riskFlag          String? // NONE | WATCH | HIGH
+  riskNotes         String?
 
   @@index([companyName])
   @@index([gstin])
@@ -331,20 +337,20 @@ model Customer {
 }
 
 model CustomerSite {
-  id          String   @id @default(cuid())
-  customerId  String
-  code        String?
-  name        String
-  address     String?
-  city        String?
-  state       String?
-  pincode     String?
-  contactName String?
+  id           String   @id @default(cuid())
+  customerId   String
+  code         String?
+  name         String
+  address      String?
+  city         String?
+  state        String?
+  pincode      String?
+  contactName  String?
   contactPhone String?
-  isPrimary   Boolean  @default(false)
-  createdAt   DateTime @default(now())
-  updatedAt   DateTime @updatedAt
-  customer    Customer @relation(fields: [customerId], references: [id], onDelete: Cascade)
+  isPrimary    Boolean  @default(false)
+  createdAt    DateTime @default(now())
+  updatedAt    DateTime @updatedAt
+  customer     Customer @relation(fields: [customerId], references: [id], onDelete: Cascade)
 
   @@index([customerId])
 }
@@ -393,56 +399,61 @@ enum LeadCategory {
 }
 
 model Lead {
-  id                String       @id @default(cuid())
-  leadCode          String       @unique
-  companyName       String
-  contactPerson     String
-  designation       String?
-  mobile            String
-  alternateMobile   String?
-  email             String?
-  whatsapp          String?
-  address           String?
-  city              String?
-  state             String?
-  country           String?      @default("India")
-  pincode           String?
-  industry          String?
-  companySize       String?
-  website           String?
-  source            String?
-  category          LeadCategory @default(MANUFACTURING)
-  businessVerticals Json?
-  interestedProduct String?
-  requirementNotes  String?
-  estimatedQty      Decimal?     @db.Decimal(14, 3)
-  assignedToId      String?
-  customerId        String?
-  priority          LeadPriority @default(MEDIUM)
-  status            LeadStatus   @default(NEW)
-  followUpDate      DateTime?
-  followUpTime      String?
-  followUpMethod    String?
-  expectedCloseDate DateTime?
-  expectedValue     Decimal?     @db.Decimal(14, 2)
-  notes             String?
-  lostReason        String?
+  id                     String       @id @default(cuid())
+  leadCode               String       @unique
+  companyName            String
+  contactPerson          String
+  designation            String?
+  mobile                 String
+  alternateMobile        String?
+  email                  String?
+  whatsapp               String?
+  address                String?
+  city                   String?
+  state                  String?
+  country                String?      @default("India")
+  pincode                String?
+  industry               String?
+  companySize            String?
+  website                String?
+  source                 String?
+  category               LeadCategory @default(MANUFACTURING)
+  businessVerticals      Json?
+  interestedProduct      String?
+  requirementNotes       String?
+  estimatedQty           Decimal?     @db.Decimal(14, 3)
+  assignedToId           String?
+  customerId             String?
+  priority               LeadPriority @default(MEDIUM)
+  status                 LeadStatus   @default(NEW)
+  followUpDate           DateTime?
+  followUpTime           String?
+  followUpMethod         String?
+  expectedCloseDate      DateTime?
+  expectedValue          Decimal?     @db.Decimal(14, 2)
+  notes                  String?
+  lostReason             String?
   structuredRequirements Json?
-  slaDueAt          DateTime?
-  firstResponseAt   DateTime?
-  externalEventId   String?      @unique
-  createdAt         DateTime     @default(now())
-  updatedAt         DateTime     @updatedAt
-  assignedTo        User?        @relation("LeadAssignee", fields: [assignedToId], references: [id], onDelete: SetNull)
-  customer          Customer?    @relation(fields: [customerId], references: [id], onDelete: SetNull)
-  activities        Activity[]
-  quotations        Quotation[]
+  slaDueAt               DateTime?
+  firstResponseAt        DateTime?
+  externalEventId        String?      @unique
+  createdAt              DateTime     @default(now())
+  updatedAt              DateTime     @updatedAt
+  assignedTo             User?        @relation("LeadAssignee", fields: [assignedToId], references: [id], onDelete: SetNull)
+  customer               Customer?    @relation(fields: [customerId], references: [id], onDelete: SetNull)
+  activities             Activity[]
+  quotations             Quotation[]
+
+  /// The GSTIN (company) this document belongs to
+  companyId String?
+  company   Company? @relation(fields: [companyId], references: [id])
 
   @@index([status])
   @@index([assignedToId])
   @@index([followUpDate])
   @@index([companyName])
   @@index([mobile])
+  @@index([companyId])
 }
 
 enum ActivityType {
@@ -456,21 +467,21 @@ enum ActivityType {
 }
 
 model Activity {
-  id          String       @id @default(cuid())
-  activityCode String      @unique
-  type        ActivityType @default(CALL)
-  subject     String
-  notes       String?
-  dueAt       DateTime?
-  completedAt DateTime?
-  leadId      String?
-  customerId  String?
-  ownerId     String?
-  createdAt   DateTime     @default(now())
-  updatedAt   DateTime     @updatedAt
-  lead        Lead?        @relation(fields: [leadId], references: [id], onDelete: Cascade)
-  customer    Customer?    @relation(fields: [customerId], references: [id], onDelete: Cascade)
-  owner       User?        @relation("ActivityOwner", fields: [ownerId], references: [id], onDelete: SetNull)
+  id           String       @id @default(cuid())
+  activityCode String       @unique
+  type         ActivityType @default(CALL)
+  subject      String
+  notes        String?
+  dueAt        DateTime?
+  completedAt  DateTime?
+  leadId       String?
+  customerId   String?
+  ownerId      String?
+  createdAt    DateTime     @default(now())
+  updatedAt    DateTime     @updatedAt
+  lead         Lead?        @relation(fields: [leadId], references: [id], onDelete: Cascade)
+  customer     Customer?    @relation(fields: [customerId], references: [id], onDelete: Cascade)
+  owner        User?        @relation("ActivityOwner", fields: [ownerId], references: [id], onDelete: SetNull)
 
   @@index([leadId])
   @@index([customerId])
@@ -495,41 +506,46 @@ enum QuotationType {
 }
 
 model Quotation {
-  id             String          @id @default(cuid())
-  quotationNo    String          @unique
-  type           QuotationType   @default(MANUFACTURING)
-  status         QuotationStatus @default(DRAFT)
-  revisionNumber Int             @default(1)
+  id                String            @id @default(cuid())
+  quotationNo       String            @unique
+  type              QuotationType     @default(MANUFACTURING)
+  status            QuotationStatus   @default(DRAFT)
+  revisionNumber    Int               @default(1)
   parentQuotationId String?
-  isLatest       Boolean         @default(true)
-  customerId     String?
-  leadId         String?
-  ownerId        String?
-  validUntil     DateTime?
-  paymentTerms   PaymentTerms    @default(NET_30)
-  subtotal       Decimal         @default(0) @db.Decimal(14, 2)
-  discountAmount Decimal         @default(0) @db.Decimal(14, 2)
-  gstRate        Decimal         @default(18) @db.Decimal(5, 2)
-  gstAmount      Decimal         @default(0) @db.Decimal(14, 2)
-  freight        Decimal         @default(0) @db.Decimal(14, 2)
-  totalAmount    Decimal         @default(0) @db.Decimal(14, 2)
-  notes          String?
-  terms          String?
-  approvedAt     DateTime?
-  createdAt      DateTime        @default(now())
-  updatedAt      DateTime        @updatedAt
-  customer       Customer?       @relation(fields: [customerId], references: [id], onDelete: SetNull)
-  lead           Lead?           @relation(fields: [leadId], references: [id], onDelete: SetNull)
-  owner          User?           @relation("QuotationOwner", fields: [ownerId], references: [id], onDelete: SetNull)
-  parent         Quotation?      @relation("QuotationRevisions", fields: [parentQuotationId], references: [id], onDelete: SetNull)
-  revisions      Quotation[]     @relation("QuotationRevisions")
-  lines          QuotationLine[]
-  salesOrders    SalesOrder[]
-  proformas      ProformaInvoice[]
+  isLatest          Boolean           @default(true)
+  customerId        String?
+  leadId            String?
+  ownerId           String?
+  validUntil        DateTime?
+  paymentTerms      PaymentTerms      @default(NET_30)
+  subtotal          Decimal           @default(0) @db.Decimal(14, 2)
+  discountAmount    Decimal           @default(0) @db.Decimal(14, 2)
+  gstRate           Decimal           @default(18) @db.Decimal(5, 2)
+  gstAmount         Decimal           @default(0) @db.Decimal(14, 2)
+  freight           Decimal           @default(0) @db.Decimal(14, 2)
+  totalAmount       Decimal           @default(0) @db.Decimal(14, 2)
+  notes             String?
+  terms             String?
+  approvedAt        DateTime?
+  createdAt         DateTime          @default(now())
+  updatedAt         DateTime          @updatedAt
+  customer          Customer?         @relation(fields: [customerId], references: [id], onDelete: SetNull)
+  lead              Lead?             @relation(fields: [leadId], references: [id], onDelete: SetNull)
+  owner             User?             @relation("QuotationOwner", fields: [ownerId], references: [id], onDelete: SetNull)
+  parent            Quotation?        @relation("QuotationRevisions", fields: [parentQuotationId], references: [id], onDelete: SetNull)
+  revisions         Quotation[]       @relation("QuotationRevisions")
+  lines             QuotationLine[]
+  salesOrders       SalesOrder[]
+  proformas         ProformaInvoice[]
+
+  /// The GSTIN (company) this document belongs to
+  companyId String?
+  company   Company? @relation(fields: [companyId], references: [id])
 
   @@index([status])
   @@index([customerId])
   @@index([parentQuotationId])
+  @@index([companyId])
 }
 
 model QuotationLine {
@@ -560,34 +576,39 @@ enum SalesOrderStatus {
 }
 
 model SalesOrder {
-  id            String           @id @default(cuid())
-  orderNo       String           @unique
-  customerId    String
-  quotationId   String?
-  status        SalesOrderStatus @default(DRAFT)
-  orderDate     DateTime         @default(now())
-  deliveryDate  DateTime?
-  customerPoNo  String?
-  customerPoDate DateTime?
-  drawingApprovalStatus String?  @default("NOT_REQUIRED") // NOT_REQUIRED | PENDING | APPROVED | REJECTED
-  subtotal      Decimal          @default(0) @db.Decimal(14, 2)
-  gstAmount     Decimal          @default(0) @db.Decimal(14, 2)
-  totalAmount   Decimal          @default(0) @db.Decimal(14, 2)
-  notes         String?
-  createdAt     DateTime         @default(now())
-  updatedAt     DateTime         @updatedAt
-  customer      Customer         @relation(fields: [customerId], references: [id])
-  quotation     Quotation?       @relation(fields: [quotationId], references: [id], onDelete: SetNull)
-  lines         SalesOrderLine[]
-  productionOrders ProductionOrder[]
-  invoices      Invoice[]
-  proformas     ProformaInvoice[]
-  milestones    OrderMilestone[]
-  drawingApprovals DrawingApproval[]
-  materialIssues MaterialIssue[]
+  id                    String            @id @default(cuid())
+  orderNo               String            @unique
+  customerId            String
+  quotationId           String?
+  status                SalesOrderStatus  @default(DRAFT)
+  orderDate             DateTime          @default(now())
+  deliveryDate          DateTime?
+  customerPoNo          String?
+  customerPoDate        DateTime?
+  drawingApprovalStatus String?           @default("NOT_REQUIRED") // NOT_REQUIRED | PENDING | APPROVED | REJECTED
+  subtotal              Decimal           @default(0) @db.Decimal(14, 2)
+  gstAmount             Decimal           @default(0) @db.Decimal(14, 2)
+  totalAmount           Decimal           @default(0) @db.Decimal(14, 2)
+  notes                 String?
+  createdAt             DateTime          @default(now())
+  updatedAt             DateTime          @updatedAt
+  customer              Customer          @relation(fields: [customerId], references: [id])
+  quotation             Quotation?        @relation(fields: [quotationId], references: [id], onDelete: SetNull)
+  lines                 SalesOrderLine[]
+  productionOrders      ProductionOrder[]
+  invoices              Invoice[]
+  proformas             ProformaInvoice[]
+  milestones            OrderMilestone[]
+  drawingApprovals      DrawingApproval[]
+  materialIssues        MaterialIssue[]
+
+  /// The GSTIN (company) this document belongs to
+  companyId String?
+  company   Company? @relation(fields: [companyId], references: [id])
 
   @@index([customerId])
   @@index([status])
+  @@index([companyId])
 }
 
 model SalesOrderLine {
@@ -618,16 +639,16 @@ model ProductCategory {
 }
 
 model Product {
-  id                     String           @id @default(cuid())
-  productCode            String           @unique
+  id                     String            @id @default(cuid())
+  productCode            String            @unique
   name                   String
   categoryId             String?
-  productType            String?          @default("FINISHED") // FINISHED | SEMI | RAW | SPARE | SERVICE
+  productType            String?           @default("FINISHED") // FINISHED | SEMI | RAW | SPARE | SERVICE
   sku                    String?
   modelNumber            String?
   manufacturer           String?
   brand                  String?
-  businessDivision       String?          @default("MANUFACTURING")
+  businessDivision       String?           @default("MANUFACTURING")
   description            String?
   specifications         String?
   capacity               String?
@@ -639,38 +660,38 @@ model Product {
   drawingRevision        String?
   warrantyMonths         Int?
   techAttributes         Json?
-  uom                    String           @default("NOS")
+  uom                    String            @default("NOS")
   hsnCode                String?
-  gstRate                Decimal          @default(18) @db.Decimal(5, 2)
-  barcode                String?          @unique
-  qrCode                 String?          @unique
-  standardCost           Decimal          @default(0) @db.Decimal(14, 2)
-  purchaseCost           Decimal          @default(0) @db.Decimal(14, 2)
-  sellingPrice           Decimal          @default(0) @db.Decimal(14, 2)
-  minSellingPrice        Decimal          @default(0) @db.Decimal(14, 2)
+  gstRate                Decimal           @default(18) @db.Decimal(5, 2)
+  barcode                String?           @unique
+  qrCode                 String?           @unique
+  standardCost           Decimal           @default(0) @db.Decimal(14, 2)
+  purchaseCost           Decimal           @default(0) @db.Decimal(14, 2)
+  sellingPrice           Decimal           @default(0) @db.Decimal(14, 2)
+  minSellingPrice        Decimal           @default(0) @db.Decimal(14, 2)
   defaultWarehouseId     String?
-  minStock               Decimal          @default(0) @db.Decimal(14, 3)
-  maxStock               Decimal          @default(0) @db.Decimal(14, 3)
-  reorderLevel           Decimal          @default(0) @db.Decimal(14, 3)
-  reorderQty             Decimal          @default(0) @db.Decimal(14, 3)
+  minStock               Decimal           @default(0) @db.Decimal(14, 3)
+  maxStock               Decimal           @default(0) @db.Decimal(14, 3)
+  reorderLevel           Decimal           @default(0) @db.Decimal(14, 3)
+  reorderQty             Decimal           @default(0) @db.Decimal(14, 3)
   leadTimeDays           Int?
-  trackBatch             Boolean          @default(false)
-  trackSerial            Boolean          @default(false)
-  trackExpiry            Boolean          @default(false)
-  qcRequired             Boolean          @default(false)
-  procurementMethod      String?          @default("MAKE")
-  isActive               Boolean          @default(true)
-  createdAt              DateTime         @default(now())
-  updatedAt              DateTime         @updatedAt
-  category               ProductCategory? @relation(fields: [categoryId], references: [id], onDelete: SetNull)
-  defaultWarehouse       Warehouse?       @relation("ProductDefaultWarehouse", fields: [defaultWarehouseId], references: [id], onDelete: SetNull)
+  trackBatch             Boolean           @default(false)
+  trackSerial            Boolean           @default(false)
+  trackExpiry            Boolean           @default(false)
+  qcRequired             Boolean           @default(false)
+  procurementMethod      String?           @default("MAKE")
+  isActive               Boolean           @default(true)
+  createdAt              DateTime          @default(now())
+  updatedAt              DateTime          @updatedAt
+  category               ProductCategory?  @relation(fields: [categoryId], references: [id], onDelete: SetNull)
+  defaultWarehouse       Warehouse?        @relation("ProductDefaultWarehouse", fields: [defaultWarehouseId], references: [id], onDelete: SetNull)
   boms                   Bom[]
   quotationLines         QuotationLine[]
   salesOrderLines        SalesOrderLine[]
   inventoryItems         InventoryItem[]
-  bomComponents          BomComponent[]   @relation("ComponentProduct")
+  bomComponents          BomComponent[]    @relation("ComponentProduct")
   productionOrders       ProductionOrder[]
-  equipment              RentalEquipment[]
+  equipment              Machine[]
 
   @@index([name])
   @@index([categoryId])
@@ -685,37 +706,37 @@ enum BomStatus {
 }
 
 model Bom {
-  id              String         @id @default(cuid())
-  bomNo           String         @unique
-  productId       String
-  revision        Int            @default(1)
-  status          BomStatus      @default(DRAFT)
-  wastagePct      Decimal        @default(0) @db.Decimal(5, 2)
-  materialCost    Decimal        @default(0) @db.Decimal(14, 2)
-  labourCost      Decimal        @default(0) @db.Decimal(14, 2)
-  overheadCost    Decimal        @default(0) @db.Decimal(14, 2)
-  totalCost       Decimal        @default(0) @db.Decimal(14, 2)
-  notes           String?
-  approvedAt      DateTime?
-  createdAt       DateTime       @default(now())
-  updatedAt       DateTime       @updatedAt
-  product         Product        @relation(fields: [productId], references: [id])
-  components      BomComponent[]
+  id           String         @id @default(cuid())
+  bomNo        String         @unique
+  productId    String
+  revision     Int            @default(1)
+  status       BomStatus      @default(DRAFT)
+  wastagePct   Decimal        @default(0) @db.Decimal(5, 2)
+  materialCost Decimal        @default(0) @db.Decimal(14, 2)
+  labourCost   Decimal        @default(0) @db.Decimal(14, 2)
+  overheadCost Decimal        @default(0) @db.Decimal(14, 2)
+  totalCost    Decimal        @default(0) @db.Decimal(14, 2)
+  notes        String?
+  approvedAt   DateTime?
+  createdAt    DateTime       @default(now())
+  updatedAt    DateTime       @updatedAt
+  product      Product        @relation(fields: [productId], references: [id])
+  components   BomComponent[]
 
   @@index([productId])
   @@index([status])
 }
 
 model BomComponent {
-  id                 String  @id @default(cuid())
+  id                 String   @id @default(cuid())
   bomId              String
   componentProductId String?
   description        String
-  quantity           Decimal @db.Decimal(14, 3)
-  unit               String  @default("NOS")
-  wastagePct         Decimal @default(0) @db.Decimal(5, 2)
-  unitCost           Decimal @default(0) @db.Decimal(14, 2)
-  bom                Bom     @relation(fields: [bomId], references: [id], onDelete: Cascade)
+  quantity           Decimal  @db.Decimal(14, 3)
+  unit               String   @default("NOS")
+  wastagePct         Decimal  @default(0) @db.Decimal(5, 2)
+  unitCost           Decimal  @default(0) @db.Decimal(14, 2)
+  bom                Bom      @relation(fields: [bomId], references: [id], onDelete: Cascade)
   componentProduct   Product? @relation("ComponentProduct", fields: [componentProductId], references: [id], onDelete: SetNull)
 
   @@index([bomId])
@@ -772,19 +793,24 @@ enum PrStatus {
 }
 
 model PurchaseRequisition {
-  id          String   @id @default(cuid())
-  prNo        String   @unique
-  status      PrStatus @default(DRAFT)
-  requiredBy  DateTime?
-  purpose     String?
-  notes       String?
-  createdAt   DateTime @default(now())
-  updatedAt   DateTime @updatedAt
-  lines       PurchaseRequisitionLine[]
+  id             String                    @id @default(cuid())
+  prNo           String                    @unique
+  status         PrStatus                  @default(DRAFT)
+  requiredBy     DateTime?
+  purpose        String?
+  notes          String?
+  createdAt      DateTime                  @default(now())
+  updatedAt      DateTime                  @updatedAt
+  lines          PurchaseRequisitionLine[]
   purchaseOrders PurchaseOrder[]
-  rfqs        RequestForQuotation[]
+  rfqs           RequestForQuotation[]
+
+  /// The GSTIN (company) this document belongs to
+  companyId String?
+  company   Company? @relation(fields: [companyId], references: [id])
 
   @@index([status])
+  @@index([companyId])
 }
 
 enum RfqStatus {
@@ -796,23 +822,28 @@ enum RfqStatus {
 }
 
 model RequestForQuotation {
-  id            String       @id @default(cuid())
-  rfqNo         String       @unique
-  status        RfqStatus    @default(DRAFT)
-  prId          String?
-  title         String?
-  notes         String?
-  deadline      DateTime?
-  requiredBy    DateTime?
-  createdAt     DateTime     @default(now())
-  updatedAt     DateTime     @updatedAt
-  pr            PurchaseRequisition? @relation(fields: [prId], references: [id], onDelete: SetNull)
-  lines         RfqLine[]
-  vendors       RfqVendor[]
-  quotations    VendorQuotation[]
+  id         String               @id @default(cuid())
+  rfqNo      String               @unique
+  status     RfqStatus            @default(DRAFT)
+  prId       String?
+  title      String?
+  notes      String?
+  deadline   DateTime?
+  requiredBy DateTime?
+  createdAt  DateTime             @default(now())
+  updatedAt  DateTime             @updatedAt
+  pr         PurchaseRequisition? @relation(fields: [prId], references: [id], onDelete: SetNull)
+  lines      RfqLine[]
+  vendors    RfqVendor[]
+  quotations VendorQuotation[]
+
+  /// The GSTIN (company) this document belongs to
+  companyId String?
+  company   Company? @relation(fields: [companyId], references: [id])
 
   @@index([status])
   @@index([prId])
+  @@index([companyId])
 }
 
 model RfqLine {
@@ -839,26 +870,31 @@ model RfqVendor {
 }
 
 model VendorQuotation {
-  id              String              @id @default(cuid())
-  quoteRef        String              @unique
-  rfqId           String
-  vendorId        String
-  quotationDate   DateTime            @default(now())
-  validityDate    DateTime?
-  currency        String              @default("INR")
-  paymentTerms    String?
-  freight         Decimal             @default(0) @db.Decimal(14, 2)
-  totalAmount     Decimal             @default(0) @db.Decimal(14, 2)
-  notes           String?
-  isSelected      Boolean             @default(false)
-  createdAt       DateTime            @default(now())
-  updatedAt       DateTime            @updatedAt
-  rfq             RequestForQuotation @relation(fields: [rfqId], references: [id], onDelete: Cascade)
-  vendor          Vendor              @relation(fields: [vendorId], references: [id], onDelete: Cascade)
-  lines           VendorQuotationLine[]
+  id            String                @id @default(cuid())
+  quoteRef      String                @unique
+  rfqId         String
+  vendorId      String
+  quotationDate DateTime              @default(now())
+  validityDate  DateTime?
+  currency      String                @default("INR")
+  paymentTerms  String?
+  freight       Decimal               @default(0) @db.Decimal(14, 2)
+  totalAmount   Decimal               @default(0) @db.Decimal(14, 2)
+  notes         String?
+  isSelected    Boolean               @default(false)
+  createdAt     DateTime              @default(now())
+  updatedAt     DateTime              @updatedAt
+  rfq           RequestForQuotation   @relation(fields: [rfqId], references: [id], onDelete: Cascade)
+  vendor        Vendor                @relation(fields: [vendorId], references: [id], onDelete: Cascade)
+  lines         VendorQuotationLine[]
+
+  /// The GSTIN (company) this document belongs to
+  companyId String?
+  company   Company? @relation(fields: [companyId], references: [id])
 
   @@index([rfqId])
   @@index([vendorId])
+  @@index([companyId])
 }
 
 model VendorQuotationLine {
@@ -898,73 +934,83 @@ enum PoStatus {
 }
 
 model PurchaseOrder {
-  id           String              @id @default(cuid())
-  poNo         String              @unique
-  vendorId     String
-  prId         String?
-  status       PoStatus            @default(DRAFT)
-  orderDate    DateTime            @default(now())
-  expectedDate DateTime?
-  subtotal     Decimal             @default(0) @db.Decimal(14, 2)
-  gstAmount    Decimal             @default(0) @db.Decimal(14, 2)
-  totalAmount  Decimal             @default(0) @db.Decimal(14, 2)
-  notes        String?
-  createdAt    DateTime            @default(now())
-  updatedAt    DateTime            @updatedAt
-  vendor       Vendor              @relation(fields: [vendorId], references: [id])
-  pr           PurchaseRequisition? @relation(fields: [prId], references: [id], onDelete: SetNull)
-  lines        PurchaseOrderLine[]
+  id            String               @id @default(cuid())
+  poNo          String               @unique
+  vendorId      String
+  prId          String?
+  status        PoStatus             @default(DRAFT)
+  orderDate     DateTime             @default(now())
+  expectedDate  DateTime?
+  subtotal      Decimal              @default(0) @db.Decimal(14, 2)
+  gstAmount     Decimal              @default(0) @db.Decimal(14, 2)
+  totalAmount   Decimal              @default(0) @db.Decimal(14, 2)
+  notes         String?
+  createdAt     DateTime             @default(now())
+  updatedAt     DateTime             @updatedAt
+  vendor        Vendor               @relation(fields: [vendorId], references: [id])
+  pr            PurchaseRequisition? @relation(fields: [prId], references: [id], onDelete: SetNull)
+  lines         PurchaseOrderLine[]
   goodsReceipts GoodsReceipt[]
   supplierBills SupplierBill[]
 
+  /// The GSTIN (company) this document belongs to
+  companyId String?
+  company   Company? @relation(fields: [companyId], references: [id])
+
   @@index([vendorId])
   @@index([status])
+  @@index([companyId])
 }
 
 model PurchaseOrderLine {
-  id          String        @id @default(cuid())
-  poId        String
-  description String
-  quantity    Decimal       @db.Decimal(14, 3)
-  unit        String        @default("NOS")
-  unitPrice   Decimal       @db.Decimal(14, 2)
-  lineTotal   Decimal       @db.Decimal(14, 2)
-  gstRate     Decimal       @default(18) @db.Decimal(5, 2)
-  receivedQty Decimal       @default(0) @db.Decimal(14, 3)
-  po          PurchaseOrder @relation(fields: [poId], references: [id], onDelete: Cascade)
+  id           String             @id @default(cuid())
+  poId         String
+  description  String
+  quantity     Decimal            @db.Decimal(14, 3)
+  unit         String             @default("NOS")
+  unitPrice    Decimal            @db.Decimal(14, 2)
+  lineTotal    Decimal            @db.Decimal(14, 2)
+  gstRate      Decimal            @default(18) @db.Decimal(5, 2)
+  receivedQty  Decimal            @default(0) @db.Decimal(14, 3)
+  po           PurchaseOrder      @relation(fields: [poId], references: [id], onDelete: Cascade)
   receiptLines GoodsReceiptLine[]
 
   @@index([poId])
 }
 
 model GoodsReceipt {
-  id          String        @id @default(cuid())
-  grnNo       String        @unique
-  poId        String
-  receivedAt  DateTime      @default(now())
-  warehouseId String?
-  notes       String?
-  createdAt   DateTime      @default(now())
-  po          PurchaseOrder @relation(fields: [poId], references: [id])
-  warehouse   Warehouse?    @relation(fields: [warehouseId], references: [id], onDelete: SetNull)
-  lines       GoodsReceiptLine[]
+  id            String             @id @default(cuid())
+  grnNo         String             @unique
+  poId          String
+  receivedAt    DateTime           @default(now())
+  warehouseId   String?
+  notes         String?
+  createdAt     DateTime           @default(now())
+  po            PurchaseOrder      @relation(fields: [poId], references: [id])
+  warehouse     Warehouse?         @relation(fields: [warehouseId], references: [id], onDelete: SetNull)
+  lines         GoodsReceiptLine[]
   supplierBills SupplierBill[]
 
+  /// The GSTIN (company) this document belongs to
+  companyId String?
+  company   Company? @relation(fields: [companyId], references: [id])
+
   @@index([poId])
+  @@index([companyId])
 }
 
 model GoodsReceiptLine {
-  id              String            @id @default(cuid())
-  goodsReceiptId  String
-  poLineId        String
-  itemId          String?
-  quantity        Decimal           @db.Decimal(14, 3)
-  batchNo         String?
-  heatNo          String?
-  serialNumbers   String?
-  goodsReceipt    GoodsReceipt      @relation(fields: [goodsReceiptId], references: [id], onDelete: Cascade)
-  poLine          PurchaseOrderLine @relation(fields: [poLineId], references: [id])
-  item            InventoryItem?    @relation(fields: [itemId], references: [id], onDelete: SetNull)
+  id             String            @id @default(cuid())
+  goodsReceiptId String
+  poLineId       String
+  itemId         String?
+  quantity       Decimal           @db.Decimal(14, 3)
+  batchNo        String?
+  heatNo         String?
+  serialNumbers  String?
+  goodsReceipt   GoodsReceipt      @relation(fields: [goodsReceiptId], references: [id], onDelete: Cascade)
+  poLine         PurchaseOrderLine @relation(fields: [poLineId], references: [id])
+  item           InventoryItem?    @relation(fields: [itemId], references: [id], onDelete: SetNull)
 
   @@index([goodsReceiptId])
   @@index([poLineId])
@@ -975,42 +1021,47 @@ model GoodsReceiptLine {
 // ─────────────────────────────────────────────
 
 model Warehouse {
-  id        String          @id @default(cuid())
-  code      String          @unique
-  name      String
-  location  String?
-  qrCode    String?         @unique
-  isActive  Boolean         @default(true)
-  createdAt DateTime        @default(now())
-  items     InventoryItem[]
-  transactions StockTransaction[]
-  receipts  GoodsReceipt[]
-  defaultForProducts Product[] @relation("ProductDefaultWarehouse")
+  id                 String             @id @default(cuid())
+  code               String             @unique
+  name               String
+  location           String?
+  qrCode             String?            @unique
+  isActive           Boolean            @default(true)
+  createdAt          DateTime           @default(now())
+  items              InventoryItem[]
+  transactions       StockTransaction[]
+  receipts           GoodsReceipt[]
+  defaultForProducts Product[]          @relation("ProductDefaultWarehouse")
+  /// MAIN | WIP | RENTAL_YARD | SERVICE_VAN | FINISHED_GOODS | OTHER
+  kind               String             @default("MAIN")
+  vanEngineerId      String?
+  vanEngineer        User?              @relation("ServiceVanEngineer", fields: [vanEngineerId], references: [id], onDelete: SetNull)
+  machines           Machine[]
 }
 
 model InventoryItem {
-  id            String        @id @default(cuid())
-  sku           String        @unique
-  name          String
-  productId     String?
-  warehouseId   String
-  category      String        @default("RAW_MATERIAL")
-  quantityOnHand Decimal      @default(0) @db.Decimal(14, 3)
-  reservedQty   Decimal       @default(0) @db.Decimal(14, 3)
-  reorderLevel  Decimal       @default(0) @db.Decimal(14, 3)
-  unit          String        @default("NOS")
-  unitCost      Decimal       @default(0) @db.Decimal(14, 2)
-  rackBin       String?
-  barcode       String?       @unique
-  qrCode        String?       @unique
-  expiryDate    DateTime?
-  createdAt     DateTime      @default(now())
-  updatedAt     DateTime      @updatedAt
-  product       Product?      @relation(fields: [productId], references: [id], onDelete: SetNull)
-  warehouse     Warehouse     @relation(fields: [warehouseId], references: [id])
-  transactions  StockTransaction[]
-  receiptLines  GoodsReceiptLine[]
-  reservations  MaterialReservation[]
+  id             String                @id @default(cuid())
+  sku            String                @unique
+  name           String
+  productId      String?
+  warehouseId    String
+  category       String                @default("RAW_MATERIAL")
+  quantityOnHand Decimal               @default(0) @db.Decimal(14, 3)
+  reservedQty    Decimal               @default(0) @db.Decimal(14, 3)
+  reorderLevel   Decimal               @default(0) @db.Decimal(14, 3)
+  unit           String                @default("NOS")
+  unitCost       Decimal               @default(0) @db.Decimal(14, 2)
+  rackBin        String?
+  barcode        String?               @unique
+  qrCode         String?               @unique
+  expiryDate     DateTime?
+  createdAt      DateTime              @default(now())
+  updatedAt      DateTime              @updatedAt
+  product        Product?              @relation(fields: [productId], references: [id], onDelete: SetNull)
+  warehouse      Warehouse             @relation(fields: [warehouseId], references: [id])
+  transactions   StockTransaction[]
+  receiptLines   GoodsReceiptLine[]
+  reservations   MaterialReservation[]
 
   @@index([warehouseId])
   @@index([category])
@@ -1027,20 +1078,25 @@ enum StockTxnType {
 }
 
 model StockTransaction {
-  id          String       @id @default(cuid())
-  txnNo       String       @unique
+  id          String        @id @default(cuid())
+  txnNo       String        @unique
   type        StockTxnType
   itemId      String
   warehouseId String
-  quantity    Decimal      @db.Decimal(14, 3)
+  quantity    Decimal       @db.Decimal(14, 3)
   reference   String?
   notes       String?
-  createdAt   DateTime     @default(now())
+  createdAt   DateTime      @default(now())
   item        InventoryItem @relation(fields: [itemId], references: [id])
-  warehouse   Warehouse    @relation(fields: [warehouseId], references: [id])
+  warehouse   Warehouse     @relation(fields: [warehouseId], references: [id])
+
+  /// The GSTIN (company) this document belongs to
+  companyId String?
+  company   Company? @relation(fields: [companyId], references: [id])
 
   @@index([itemId])
   @@index([createdAt])
+  @@index([companyId])
 }
 
 // ─────────────────────────────────────────────
@@ -1057,29 +1113,34 @@ enum ProductionStatus {
 }
 
 model ProductionOrder {
-  id            String           @id @default(cuid())
-  productionNo  String           @unique
-  productId     String
-  salesOrderId  String?
-  quantity      Decimal          @db.Decimal(14, 3)
-  completedQty  Decimal          @default(0) @db.Decimal(14, 3)
-  status        ProductionStatus @default(PLANNED)
-  plannedStart  DateTime?
-  plannedEnd    DateTime?
-  actualStart   DateTime?
-  actualEnd     DateTime?
-  notes         String?
-  qrCode        String?          @unique
-  createdAt     DateTime         @default(now())
-  updatedAt     DateTime         @updatedAt
-  product       Product          @relation(fields: [productId], references: [id])
-  salesOrder    SalesOrder?      @relation(fields: [salesOrderId], references: [id], onDelete: SetNull)
-  workOrders    WorkOrder[]
-  inspections   QualityInspection[]
-  reservations  MaterialReservation[]
+  id           String                @id @default(cuid())
+  productionNo String                @unique
+  productId    String
+  salesOrderId String?
+  quantity     Decimal               @db.Decimal(14, 3)
+  completedQty Decimal               @default(0) @db.Decimal(14, 3)
+  status       ProductionStatus      @default(PLANNED)
+  plannedStart DateTime?
+  plannedEnd   DateTime?
+  actualStart  DateTime?
+  actualEnd    DateTime?
+  notes        String?
+  qrCode       String?               @unique
+  createdAt    DateTime              @default(now())
+  updatedAt    DateTime              @updatedAt
+  product      Product               @relation(fields: [productId], references: [id])
+  salesOrder   SalesOrder?           @relation(fields: [salesOrderId], references: [id], onDelete: SetNull)
+  workOrders   WorkOrder[]
+  inspections  QualityInspection[]
+  reservations MaterialReservation[]
+
+  /// The GSTIN (company) this document belongs to
+  companyId String?
+  company   Company? @relation(fields: [companyId], references: [id])
 
   @@index([status])
   @@index([productId])
+  @@index([companyId])
 }
 
 enum WorkOrderStatus {
@@ -1107,7 +1168,12 @@ model WorkOrder {
   updatedAt         DateTime        @updatedAt
   productionOrder   ProductionOrder @relation(fields: [productionOrderId], references: [id], onDelete: Cascade)
 
+  /// The GSTIN (company) this document belongs to
+  companyId String?
+  company   Company? @relation(fields: [companyId], references: [id])
+
   @@index([productionOrderId])
+  @@index([companyId])
 }
 
 enum QcType {
@@ -1142,7 +1208,12 @@ model QualityInspection {
   updatedAt         DateTime         @updatedAt
   productionOrder   ProductionOrder? @relation(fields: [productionOrderId], references: [id], onDelete: SetNull)
 
+  /// The GSTIN (company) this document belongs to
+  companyId String?
+  company   Company? @relation(fields: [companyId], references: [id])
+
   @@index([status])
+  @@index([companyId])
 }
 
 // ─────────────────────────────────────────────
@@ -1165,43 +1236,43 @@ enum EquipmentStatus {
 }
 
 /// Shared machine register (sold + company rental + stock). Table name kept for compatibility.
-model RentalEquipment {
-  id                  String          @id @default(cuid())
-  equipmentCode       String          @unique
+model Machine {
+  id                  String           @id @default(cuid())
+  equipmentCode       String           @unique
   name                String
   category            String?
   model               String?
-  serialNumber        String?         @unique
+  serialNumber        String?          @unique
   capacity            String?
   capacityUnit        String?
   powerRating         String?
   voltage             String?
   productId           String?
   purchaseDate        DateTime?
-  originalCost        Decimal         @default(0) @db.Decimal(14, 2)
-  bookValue           Decimal         @default(0) @db.Decimal(14, 2)
+  originalCost        Decimal          @default(0) @db.Decimal(14, 2)
+  bookValue           Decimal          @default(0) @db.Decimal(14, 2)
   /// STRAIGHT_LINE when set. Depreciation is computed from these fields; it is not estimated.
   depreciationMethod  String?
   usefulLifeMonths    Int?
-  salvageValue        Decimal?        @db.Decimal(14, 2)
-  hourlyRate          Decimal         @default(0) @db.Decimal(14, 2)
-  dailyRate           Decimal         @default(0) @db.Decimal(14, 2)
-  weeklyRate          Decimal         @default(0) @db.Decimal(14, 2)
-  monthlyRate         Decimal         @default(0) @db.Decimal(14, 2)
-  securityDeposit     Decimal         @default(0) @db.Decimal(14, 2)
+  salvageValue        Decimal?         @db.Decimal(14, 2)
+  hourlyRate          Decimal          @default(0) @db.Decimal(14, 2)
+  dailyRate           Decimal          @default(0) @db.Decimal(14, 2)
+  weeklyRate          Decimal          @default(0) @db.Decimal(14, 2)
+  monthlyRate         Decimal          @default(0) @db.Decimal(14, 2)
+  securityDeposit     Decimal          @default(0) @db.Decimal(14, 2)
   minRentalDays       Int?
   currentLocation     String?
   condition           String?
-  status              EquipmentStatus @default(AVAILABLE)
+  status              EquipmentStatus  @default(AVAILABLE)
   notes               String?
-  barcode             String?         @unique
-  qrCode              String?         @unique
+  barcode             String?          @unique
+  qrCode              String?          @unique
   manufacturer        String?
   /// SOLD | COMPANY_RENTAL | COMPANY_STOCK | RETIRED (legacy OWNED maps to COMPANY_RENTAL)
-  ownershipType       String?         @default("COMPANY_RENTAL")
+  ownershipType       String?          @default("COMPANY_RENTAL")
   lastMaintenanceDate DateTime?
   nextMaintenanceDate DateTime?
-  hourMeter           Decimal         @default(0) @db.Decimal(14, 2)
+  hourMeter           Decimal          @default(0) @db.Decimal(14, 2)
   warrantyStart       DateTime?
   warrantyEnd         DateTime?
   warrantyMonths      Int?
@@ -1210,10 +1281,10 @@ model RentalEquipment {
   salesOrderId        String?
   productionOrderId   String?
   qualityInspectionId String?
-  createdAt           DateTime        @default(now())
-  updatedAt           DateTime        @updatedAt
-  product             Product?        @relation(fields: [productId], references: [id], onDelete: SetNull)
-  currentCustomer     Customer?       @relation("MachineCurrentCustomer", fields: [currentCustomerId], references: [id], onDelete: SetNull)
+  createdAt           DateTime         @default(now())
+  updatedAt           DateTime         @updatedAt
+  product             Product?         @relation(fields: [productId], references: [id], onDelete: SetNull)
+  currentCustomer     Customer?        @relation("MachineCurrentCustomer", fields: [currentCustomerId], references: [id], onDelete: SetNull)
   bookings            RentalBooking[]
   events              MachineEvent[]
   serviceRequests     ServiceRequest[]
@@ -1221,16 +1292,26 @@ model RentalEquipment {
   handovers           RentalHandover[]
   siteLogs            RentalSiteLog[]
 
+  /// Capacity in litres per hour for filtration plants
+  capacityLph Int?
+  yearOfMfg   Int?
+  installedAt DateTime?
+  /// Store / rental yard / service van where the machine is now
+  warehouseId String?
+  warehouse   Warehouse? @relation(fields: [warehouseId], references: [id], onDelete: SetNull)
+
   @@index([status])
   @@index([name])
   @@index([barcode])
   @@index([category])
   @@index([currentCustomerId])
   @@index([ownershipType])
+  @@index([warehouseId])
+  @@map("RentalEquipment")
 }
 
 model MachineEvent {
-  id          String          @id @default(cuid())
+  id          String   @id @default(cuid())
   equipmentId String
   eventType   String
   title       String
@@ -1238,9 +1319,14 @@ model MachineEvent {
   entityType  String?
   entityId    String?
   actorId     String?
-  occurredAt  DateTime        @default(now())
+  occurredAt  DateTime @default(now())
   metadata    Json?
-  equipment   RentalEquipment @relation(fields: [equipmentId], references: [id], onDelete: Cascade)
+  equipment   Machine  @relation(fields: [equipmentId], references: [id], onDelete: Cascade)
+
+  /// REVENUE | COST, with amount, so the machine record can total them
+  amountKind String?
+  amount     Decimal? @db.Decimal(14, 2)
+  docNo      String?
 
   @@index([equipmentId, occurredAt])
   @@index([entityType, entityId])
@@ -1264,89 +1350,99 @@ enum RentalBillingCycle {
 }
 
 model RentalBooking {
-  id              String              @id @default(cuid())
-  bookingNo       String              @unique
-  customerId      String
-  equipmentId     String
-  status          RentalBookingStatus @default(ENQUIRY)
-  billingCycle    RentalBillingCycle  @default(MONTHLY)
-  startDate       DateTime
-  endDate         DateTime
+  id               String              @id @default(cuid())
+  bookingNo        String              @unique
+  customerId       String
+  equipmentId      String
+  status           RentalBookingStatus @default(ENQUIRY)
+  billingCycle     RentalBillingCycle  @default(MONTHLY)
+  startDate        DateTime
+  endDate          DateTime
   actualReturnDate DateTime?
-  rentalRate      Decimal             @db.Decimal(14, 2)
-  transportCharge Decimal             @default(0) @db.Decimal(14, 2)
-  installCharge   Decimal             @default(0) @db.Decimal(14, 2)
-  securityDeposit Decimal             @default(0) @db.Decimal(14, 2)
-  totalAmount     Decimal             @default(0) @db.Decimal(14, 2)
-  notes           String?
-  createdAt       DateTime            @default(now())
-  updatedAt       DateTime            @updatedAt
-  customer        Customer            @relation(fields: [customerId], references: [id])
-  equipment       RentalEquipment     @relation(fields: [equipmentId], references: [id])
-  agreement       RentalAgreement?
-  invoices        Invoice[]
-  handovers       RentalHandover[]
-  siteLogs        RentalSiteLog[]
-  settlement      RentalSettlement?
+  rentalRate       Decimal             @db.Decimal(14, 2)
+  transportCharge  Decimal             @default(0) @db.Decimal(14, 2)
+  installCharge    Decimal             @default(0) @db.Decimal(14, 2)
+  securityDeposit  Decimal             @default(0) @db.Decimal(14, 2)
+  totalAmount      Decimal             @default(0) @db.Decimal(14, 2)
+  notes            String?
+  createdAt        DateTime            @default(now())
+  updatedAt        DateTime            @updatedAt
+  customer         Customer            @relation(fields: [customerId], references: [id])
+  equipment        Machine             @relation(fields: [equipmentId], references: [id])
+  agreement        RentalAgreement?
+  invoices         Invoice[]
+  handovers        RentalHandover[]
+  siteLogs         RentalSiteLog[]
+  settlement       RentalSettlement?
+
+  /// The GSTIN (company) this document belongs to
+  companyId String?
+  company   Company? @relation(fields: [companyId], references: [id])
 
   @@index([equipmentId, startDate, endDate])
   @@index([customerId])
   @@index([status])
+  @@index([companyId])
 }
 
 model RentalHandover {
-  id              String          @id @default(cuid())
+  id              String        @id @default(cuid())
   bookingId       String
   equipmentId     String
-  direction       String          // OUT | IN
+  direction       String // OUT | IN
   checklistJson   Json?
-  hourMeter       Decimal?        @db.Decimal(14, 2)
+  hourMeter       Decimal?      @db.Decimal(14, 2)
   conditionNotes  String?
   photoDocIds     Json?
   accessoriesJson Json?
   completedAt     DateTime?
   completedById   String?
-  createdAt       DateTime        @default(now())
-  updatedAt       DateTime        @updatedAt
-  booking         RentalBooking   @relation(fields: [bookingId], references: [id], onDelete: Cascade)
-  equipment       RentalEquipment @relation(fields: [equipmentId], references: [id])
+  createdAt       DateTime      @default(now())
+  updatedAt       DateTime      @updatedAt
+  booking         RentalBooking @relation(fields: [bookingId], references: [id], onDelete: Cascade)
+  equipment       Machine       @relation(fields: [equipmentId], references: [id])
 
   @@index([bookingId])
   @@index([equipmentId])
 }
 
 model RentalSiteLog {
-  id            String          @id @default(cuid())
-  bookingId     String
-  equipmentId   String
-  logDate       DateTime
-  runningHours  Decimal?        @db.Decimal(10, 2)
+  id              String        @id @default(cuid())
+  bookingId       String
+  equipmentId     String
+  logDate         DateTime
+  runningHours    Decimal?      @db.Decimal(10, 2)
   litresProcessed Decimal?      @db.Decimal(14, 3)
-  oilTestBefore Json?
-  oilTestAfter  Json?
-  notes         String?
-  createdById   String?
-  createdAt     DateTime        @default(now())
-  booking       RentalBooking   @relation(fields: [bookingId], references: [id], onDelete: Cascade)
-  equipment     RentalEquipment @relation(fields: [equipmentId], references: [id])
+  oilTestBefore   Json?
+  oilTestAfter    Json?
+  notes           String?
+  createdById     String?
+  createdAt       DateTime      @default(now())
+  booking         RentalBooking @relation(fields: [bookingId], references: [id], onDelete: Cascade)
+  equipment       Machine       @relation(fields: [equipmentId], references: [id])
 
   @@index([bookingId, logDate])
   @@index([equipmentId])
 }
 
 model RentalSettlement {
-  id               String        @id @default(cuid())
-  bookingId        String        @unique
-  depositHeld      Decimal       @default(0) @db.Decimal(14, 2)
-  damageCharges    Decimal       @default(0) @db.Decimal(14, 2)
-  otherCharges     Decimal       @default(0) @db.Decimal(14, 2)
-  refundAmount     Decimal       @default(0) @db.Decimal(14, 2)
-  status           String        @default("OPEN") // OPEN | SETTLED | DISPUTED
-  notes            String?
-  settledAt        DateTime?
-  createdAt        DateTime      @default(now())
-  updatedAt        DateTime      @updatedAt
-  booking          RentalBooking @relation(fields: [bookingId], references: [id], onDelete: Cascade)
+  id            String        @id @default(cuid())
+  bookingId     String        @unique
+  depositHeld   Decimal       @default(0) @db.Decimal(14, 2)
+  damageCharges Decimal       @default(0) @db.Decimal(14, 2)
+  otherCharges  Decimal       @default(0) @db.Decimal(14, 2)
+  refundAmount  Decimal       @default(0) @db.Decimal(14, 2)
+  status        String        @default("OPEN") // OPEN | SETTLED | DISPUTED
+  notes         String?
+  settledAt     DateTime?
+  createdAt     DateTime      @default(now())
+  updatedAt     DateTime      @updatedAt
+  booking       RentalBooking @relation(fields: [bookingId], references: [id], onDelete: Cascade)
+  /// The GSTIN (company) this document belongs to
+  companyId     String?
+  company       Company?      @relation(fields: [companyId], references: [id])
+
+  @@index([companyId])
 }
 
 model RentalAgreement {
@@ -1357,6 +1453,11 @@ model RentalAgreement {
   signedAt    DateTime?
   createdAt   DateTime      @default(now())
   booking     RentalBooking @relation(fields: [bookingId], references: [id], onDelete: Cascade)
+  /// The GSTIN (company) this document belongs to
+  companyId   String?
+  company     Company?      @relation(fields: [companyId], references: [id])
+
+  @@index([companyId])
 }
 
 // ─────────────────────────────────────────────
@@ -1390,8 +1491,8 @@ enum ServiceStatus {
 }
 
 model ServiceRequest {
-  id                 String        @id @default(cuid())
-  requestNo          String        @unique
+  id                 String            @id @default(cuid())
+  requestNo          String            @unique
   customerId         String
   contactPerson      String?
   mobile             String?
@@ -1401,34 +1502,39 @@ model ServiceRequest {
   serialNumber       String?
   siteLocation       String?
   siteContact        String?
-  serviceType        ServiceType   @default(BREAKDOWN)
+  serviceType        ServiceType       @default(BREAKDOWN)
   description        String
   problemNotes       String?
-  priority           LeadPriority  @default(MEDIUM)
-  status             ServiceStatus @default(OPEN)
-  requestDate        DateTime      @default(now())
+  priority           LeadPriority      @default(MEDIUM)
+  status             ServiceStatus     @default(OPEN)
+  requestDate        DateTime          @default(now())
   requestedVisitDate DateTime?
   warrantyStatus     String?
   amcStatus          String?
   amcContractId      String?
-  entitlementSource  String?       // WARRANTY | AMC | PAID | UNKNOWN
+  entitlementSource  String? // WARRANTY | AMC | PAID | UNKNOWN
   engineerId         String?
   triagedAt          DateTime?
   slaDueAt           DateTime?
-  repeatFault        Boolean       @default(false)
-  createdAt          DateTime      @default(now())
-  updatedAt          DateTime      @updatedAt
-  customer           Customer      @relation(fields: [customerId], references: [id])
-  equipment          RentalEquipment? @relation(fields: [equipmentId], references: [id], onDelete: SetNull)
-  amcContract        AmcContract?  @relation(fields: [amcContractId], references: [id], onDelete: SetNull)
-  engineer           User?         @relation("ServiceEngineer", fields: [engineerId], references: [id], onDelete: SetNull)
+  repeatFault        Boolean           @default(false)
+  createdAt          DateTime          @default(now())
+  updatedAt          DateTime          @updatedAt
+  customer           Customer          @relation(fields: [customerId], references: [id])
+  equipment          Machine?          @relation(fields: [equipmentId], references: [id], onDelete: SetNull)
+  amcContract        AmcContract?      @relation(fields: [amcContractId], references: [id], onDelete: SetNull)
+  engineer           User?             @relation("ServiceEngineer", fields: [engineerId], references: [id], onDelete: SetNull)
   jobCards           JobCard[]
   feedback           ServiceFeedback[]
+
+  /// The GSTIN (company) this document belongs to
+  companyId String?
+  company   Company? @relation(fields: [companyId], references: [id])
 
   @@index([status])
   @@index([customerId])
   @@index([equipmentId])
   @@index([serialNumber])
+  @@index([companyId])
 }
 
 enum JobCardStatus {
@@ -1439,68 +1545,78 @@ enum JobCardStatus {
 }
 
 model JobCard {
-  id               String        @id @default(cuid())
-  jobCardNo        String        @unique
-  serviceRequestId String
-  qrCode           String?       @unique
-  plannedVisitDate DateTime?
-  actualVisitDate  DateTime?
+  id                String         @id @default(cuid())
+  jobCardNo         String         @unique
+  serviceRequestId  String
+  qrCode            String?        @unique
+  plannedVisitDate  DateTime?
+  actualVisitDate   DateTime?
   initialInspection String?
   problemIdentified String?
-  rootCause        String?
-  workPerformed    String?
-  testingPerformed String?
-  pendingWork      String?
-  recommendations  String?
-  labourHours      Decimal       @default(0) @db.Decimal(8, 2)
-  overtimeHours    Decimal       @default(0) @db.Decimal(8, 2)
-  travelExpenses   Decimal       @default(0) @db.Decimal(14, 2)
-  materialsUsed    String?
-  sparePartsNotes  String?
-  customerRemarks  String?
-  status           JobCardStatus @default(PLANNED)
-  customerSignOff  Boolean       @default(false)
-  createdAt        DateTime      @default(now())
-  updatedAt        DateTime      @updatedAt
-  serviceRequest   ServiceRequest @relation(fields: [serviceRequestId], references: [id], onDelete: Cascade)
+  rootCause         String?
+  workPerformed     String?
+  testingPerformed  String?
+  pendingWork       String?
+  recommendations   String?
+  labourHours       Decimal        @default(0) @db.Decimal(8, 2)
+  overtimeHours     Decimal        @default(0) @db.Decimal(8, 2)
+  travelExpenses    Decimal        @default(0) @db.Decimal(14, 2)
+  materialsUsed     String?
+  sparePartsNotes   String?
+  customerRemarks   String?
+  status            JobCardStatus  @default(PLANNED)
+  customerSignOff   Boolean        @default(false)
+  createdAt         DateTime       @default(now())
+  updatedAt         DateTime       @updatedAt
+  serviceRequest    ServiceRequest @relation(fields: [serviceRequestId], references: [id], onDelete: Cascade)
+
+  /// The GSTIN (company) this document belongs to
+  companyId String?
+  company   Company? @relation(fields: [companyId], references: [id])
 
   @@index([serviceRequestId])
   @@index([status])
+  @@index([companyId])
 }
 
 model AmcContract {
-  id           String    @id @default(cuid())
-  contractNo   String    @unique
-  customerId   String
-  title        String
-  coverage     String?
-  startDate    DateTime
-  endDate      DateTime
-  visitCount   Int       @default(4)
-  visitsDone   Int       @default(0)
-  contractValue Decimal  @default(0) @db.Decimal(14, 2)
-  isActive     Boolean   @default(true)
-  renewalAlert60Sent Boolean @default(false)
-  renewalAlert30Sent Boolean @default(false)
-  notes        String?
-  createdAt    DateTime  @default(now())
-  updatedAt    DateTime  @updatedAt
-  customer     Customer  @relation(fields: [customerId], references: [id])
-  machines     AmcMachine[]
-  serviceRequests ServiceRequest[]
+  id                 String           @id @default(cuid())
+  contractNo         String           @unique
+  customerId         String
+  title              String
+  coverage           String?
+  startDate          DateTime
+  endDate            DateTime
+  visitCount         Int              @default(4)
+  visitsDone         Int              @default(0)
+  contractValue      Decimal          @default(0) @db.Decimal(14, 2)
+  isActive           Boolean          @default(true)
+  renewalAlert60Sent Boolean          @default(false)
+  renewalAlert30Sent Boolean          @default(false)
+  notes              String?
+  createdAt          DateTime         @default(now())
+  updatedAt          DateTime         @updatedAt
+  customer           Customer         @relation(fields: [customerId], references: [id])
+  machines           AmcMachine[]
+  serviceRequests    ServiceRequest[]
+
+  /// The GSTIN (company) this document belongs to
+  companyId String?
+  company   Company? @relation(fields: [companyId], references: [id])
 
   @@index([customerId])
   @@index([endDate])
+  @@index([companyId])
 }
 
 model AmcMachine {
-  id           String          @id @default(cuid())
-  amcId        String
-  equipmentId  String
-  notes        String?
-  createdAt    DateTime        @default(now())
-  amc          AmcContract     @relation(fields: [amcId], references: [id], onDelete: Cascade)
-  equipment    RentalEquipment @relation(fields: [equipmentId], references: [id], onDelete: Cascade)
+  id          String      @id @default(cuid())
+  amcId       String
+  equipmentId String
+  notes       String?
+  createdAt   DateTime    @default(now())
+  amc         AmcContract @relation(fields: [amcId], references: [id], onDelete: Cascade)
+  equipment   Machine     @relation(fields: [equipmentId], references: [id], onDelete: Cascade)
 
   @@unique([amcId, equipmentId])
   @@index([equipmentId])
@@ -1528,45 +1644,50 @@ enum InvoiceStatus {
 }
 
 model Invoice {
-  id              String        @id @default(cuid())
-  invoiceNo       String        @unique
-  type            InvoiceType   @default(SALES)
-  status          InvoiceStatus @default(DRAFT)
-  customerId      String?
-  salesOrderId    String?
-  rentalBookingId String?
-  invoiceDate     DateTime      @default(now())
-  dueDate         DateTime?
-  taxableAmount   Decimal       @default(0) @db.Decimal(14, 2)
-  cgst            Decimal       @default(0) @db.Decimal(14, 2)
-  sgst            Decimal       @default(0) @db.Decimal(14, 2)
-  igst            Decimal       @default(0) @db.Decimal(14, 2)
-  gstRate         Decimal       @default(18) @db.Decimal(5, 2)
-  totalAmount     Decimal       @default(0) @db.Decimal(14, 2)
-  amountPaid      Decimal       @default(0) @db.Decimal(14, 2)
-  notes           String?
+  id                 String              @id @default(cuid())
+  invoiceNo          String              @unique
+  type               InvoiceType         @default(SALES)
+  status             InvoiceStatus       @default(DRAFT)
+  customerId         String?
+  salesOrderId       String?
+  rentalBookingId    String?
+  invoiceDate        DateTime            @default(now())
+  dueDate            DateTime?
+  taxableAmount      Decimal             @default(0) @db.Decimal(14, 2)
+  cgst               Decimal             @default(0) @db.Decimal(14, 2)
+  sgst               Decimal             @default(0) @db.Decimal(14, 2)
+  igst               Decimal             @default(0) @db.Decimal(14, 2)
+  gstRate            Decimal             @default(18) @db.Decimal(5, 2)
+  totalAmount        Decimal             @default(0) @db.Decimal(14, 2)
+  amountPaid         Decimal             @default(0) @db.Decimal(14, 2)
+  notes              String?
   /// E-invoice / e-way stubs (populate when GSP connected)
-  irn             String?
-  irnAckNo        String?
-  irnAckDate      DateTime?
-  einvoiceQr      String?
-  ewayBillNo      String?
-  ewayBillDate    DateTime?
-  tdsAmount       Decimal       @default(0) @db.Decimal(14, 2)
-  createdAt       DateTime      @default(now())
-  updatedAt       DateTime      @updatedAt
-  customer        Customer?     @relation(fields: [customerId], references: [id], onDelete: SetNull)
-  salesOrder      SalesOrder?   @relation(fields: [salesOrderId], references: [id], onDelete: SetNull)
-  rentalBooking   RentalBooking? @relation(fields: [rentalBookingId], references: [id], onDelete: SetNull)
-  lines           InvoiceLine[]
-  payments        Payment[]
-  challans        DispatchChallan[]
+  irn                String?
+  irnAckNo           String?
+  irnAckDate         DateTime?
+  einvoiceQr         String?
+  ewayBillNo         String?
+  ewayBillDate       DateTime?
+  tdsAmount          Decimal             @default(0) @db.Decimal(14, 2)
+  createdAt          DateTime            @default(now())
+  updatedAt          DateTime            @updatedAt
+  customer           Customer?           @relation(fields: [customerId], references: [id], onDelete: SetNull)
+  salesOrder         SalesOrder?         @relation(fields: [salesOrderId], references: [id], onDelete: SetNull)
+  rentalBooking      RentalBooking?      @relation(fields: [rentalBookingId], references: [id], onDelete: SetNull)
+  lines              InvoiceLine[]
+  payments           Payment[]
+  challans           DispatchChallan[]
   advanceAdjustments AdvanceAdjustment[]
+
+  /// The GSTIN (company) this document belongs to
+  companyId String?
+  company   Company? @relation(fields: [companyId], references: [id])
 
   @@index([customerId])
   @@index([status])
   @@index([invoiceDate])
   @@index([irn])
+  @@index([companyId])
 }
 
 model InvoiceLine {
@@ -1589,39 +1710,44 @@ enum ProformaStatus {
 
 /// Commercial proforma. It never posts sales revenue.
 model ProformaInvoice {
-  id               String         @id @default(cuid())
-  piNo             String         @unique
-  status           ProformaStatus @default(DRAFT)
-  customerId       String
-  salesOrderId     String?
-  quotationId      String?
-  piDate           DateTime       @default(now())
-  validUntil       DateTime?
-  placeOfSupply    String?
-  taxableAmount    Decimal        @default(0) @db.Decimal(14, 2)
-  cgst             Decimal        @default(0) @db.Decimal(14, 2)
-  sgst             Decimal        @default(0) @db.Decimal(14, 2)
-  igst             Decimal        @default(0) @db.Decimal(14, 2)
-  gstRate          Decimal        @default(18) @db.Decimal(5, 2)
-  totalAmount      Decimal        @default(0) @db.Decimal(14, 2)
-  advancePercent   Decimal        @default(0) @db.Decimal(5, 2)
-  advanceRequired  Decimal        @default(0) @db.Decimal(14, 2)
-  advanceReceived  Decimal        @default(0) @db.Decimal(14, 2)
-  paymentTerms     String?
-  deliveryTerms    String?
-  notes            String?
-  createdAt        DateTime       @default(now())
-  updatedAt        DateTime       @updatedAt
-  customer         Customer       @relation(fields: [customerId], references: [id])
-  salesOrder       SalesOrder?    @relation(fields: [salesOrderId], references: [id], onDelete: SetNull)
-  quotation        Quotation?     @relation(fields: [quotationId], references: [id], onDelete: SetNull)
-  lines            ProformaInvoiceLine[]
-  receipts         Payment[]
-  adjustments      AdvanceAdjustment[]
+  id              String                @id @default(cuid())
+  piNo            String                @unique
+  status          ProformaStatus        @default(DRAFT)
+  customerId      String
+  salesOrderId    String?
+  quotationId     String?
+  piDate          DateTime              @default(now())
+  validUntil      DateTime?
+  placeOfSupply   String?
+  taxableAmount   Decimal               @default(0) @db.Decimal(14, 2)
+  cgst            Decimal               @default(0) @db.Decimal(14, 2)
+  sgst            Decimal               @default(0) @db.Decimal(14, 2)
+  igst            Decimal               @default(0) @db.Decimal(14, 2)
+  gstRate         Decimal               @default(18) @db.Decimal(5, 2)
+  totalAmount     Decimal               @default(0) @db.Decimal(14, 2)
+  advancePercent  Decimal               @default(0) @db.Decimal(5, 2)
+  advanceRequired Decimal               @default(0) @db.Decimal(14, 2)
+  advanceReceived Decimal               @default(0) @db.Decimal(14, 2)
+  paymentTerms    String?
+  deliveryTerms   String?
+  notes           String?
+  createdAt       DateTime              @default(now())
+  updatedAt       DateTime              @updatedAt
+  customer        Customer              @relation(fields: [customerId], references: [id])
+  salesOrder      SalesOrder?           @relation(fields: [salesOrderId], references: [id], onDelete: SetNull)
+  quotation       Quotation?            @relation(fields: [quotationId], references: [id], onDelete: SetNull)
+  lines           ProformaInvoiceLine[]
+  receipts        Payment[]
+  adjustments     AdvanceAdjustment[]
+
+  /// The GSTIN (company) this document belongs to
+  companyId String?
+  company   Company? @relation(fields: [companyId], references: [id])
 
   @@index([customerId])
   @@index([salesOrderId])
   @@index([status])
+  @@index([companyId])
 }
 
 model ProformaInvoiceLine {
@@ -1668,29 +1794,34 @@ enum PaymentDirection {
 }
 
 model Payment {
-  id          String           @id @default(cuid())
-  paymentNo   String           @unique
-  direction   PaymentDirection @default(RECEIPT)
-  customerId  String?
-  vendorId    String?
-  invoiceId   String?
-  proformaId  String?
-  amount      Decimal          @db.Decimal(14, 2)
-  tdsAmount   Decimal          @default(0) @db.Decimal(14, 2)
-  method      String           @default("BANK_TRANSFER")
-  reference   String?
-  paidAt      DateTime         @default(now())
-  notes       String?
-  createdAt   DateTime         @default(now())
-  customer    Customer?        @relation(fields: [customerId], references: [id], onDelete: SetNull)
-  vendor      Vendor?          @relation(fields: [vendorId], references: [id], onDelete: SetNull)
-  invoice     Invoice?         @relation(fields: [invoiceId], references: [id], onDelete: SetNull)
-  proforma    ProformaInvoice? @relation(fields: [proformaId], references: [id], onDelete: SetNull)
+  id         String           @id @default(cuid())
+  paymentNo  String           @unique
+  direction  PaymentDirection @default(RECEIPT)
+  customerId String?
+  vendorId   String?
+  invoiceId  String?
+  proformaId String?
+  amount     Decimal          @db.Decimal(14, 2)
+  tdsAmount  Decimal          @default(0) @db.Decimal(14, 2)
+  method     String           @default("BANK_TRANSFER")
+  reference  String?
+  paidAt     DateTime         @default(now())
+  notes      String?
+  createdAt  DateTime         @default(now())
+  customer   Customer?        @relation(fields: [customerId], references: [id], onDelete: SetNull)
+  vendor     Vendor?          @relation(fields: [vendorId], references: [id], onDelete: SetNull)
+  invoice    Invoice?         @relation(fields: [invoiceId], references: [id], onDelete: SetNull)
+  proforma   ProformaInvoice? @relation(fields: [proformaId], references: [id], onDelete: SetNull)
+
+  /// The GSTIN (company) this document belongs to
+  companyId String?
+  company   Company? @relation(fields: [companyId], references: [id])
 
   @@index([customerId])
   @@index([proformaId])
   @@index([vendorId])
   @@index([paidAt])
+  @@index([companyId])
 }
 
 model Expense {
@@ -1704,8 +1835,13 @@ model Expense {
   createdAt   DateTime @default(now())
   updatedAt   DateTime @updatedAt
 
+  /// The GSTIN (company) this document belongs to
+  companyId String?
+  company   Company? @relation(fields: [companyId], references: [id])
+
   @@index([expenseDate])
   @@index([costCentre])
+  @@index([companyId])
 }
 
 enum AccountType {
@@ -1723,17 +1859,17 @@ enum JournalStatus {
 }
 
 model LedgerAccount {
-  id          String      @id @default(cuid())
-  code        String      @unique
-  name        String
-  accountType AccountType
-  parentId    String?
-  description String?
-  isActive    Boolean     @default(true)
-  createdAt   DateTime    @default(now())
-  updatedAt   DateTime    @updatedAt
-  parent      LedgerAccount?  @relation("AccountHierarchy", fields: [parentId], references: [id], onDelete: SetNull)
-  children    LedgerAccount[] @relation("AccountHierarchy")
+  id           String          @id @default(cuid())
+  code         String          @unique
+  name         String
+  accountType  AccountType
+  parentId     String?
+  description  String?
+  isActive     Boolean         @default(true)
+  createdAt    DateTime        @default(now())
+  updatedAt    DateTime        @updatedAt
+  parent       LedgerAccount?  @relation("AccountHierarchy", fields: [parentId], references: [id], onDelete: SetNull)
+  children     LedgerAccount[] @relation("AccountHierarchy")
   journalLines JournalLine[]
 
   @@index([accountType])
@@ -1753,8 +1889,13 @@ model JournalEntry {
   updatedAt   DateTime      @updatedAt
   lines       JournalLine[]
 
+  /// The GSTIN (company) this document belongs to
+  companyId String?
+  company   Company? @relation(fields: [companyId], references: [id])
+
   @@index([voucherDate])
   @@index([status])
+  @@index([companyId])
 }
 
 model JournalLine {
@@ -1789,23 +1930,23 @@ enum NotificationStatus {
 }
 
 model Notification {
-  id         String              @id @default(cuid())
-  userId     String?
-  channel    NotificationChannel
-  title      String
-  body       String
-  module     String?
-  entityId   String?
-  entityType String?
-  href       String?
-  category   String              @default("INFORMATION") // URGENT | APPROVALS | TASKS | REMINDERS | INFORMATION
-  priority   String              @default("NORMAL") // LOW | NORMAL | HIGH | URGENT
-  status     NotificationStatus  @default(PENDING)
-  error      String?
-  sentAt     DateTime?
-  readAt     DateTime?
+  id          String              @id @default(cuid())
+  userId      String?
+  channel     NotificationChannel
+  title       String
+  body        String
+  module      String?
+  entityId    String?
+  entityType  String?
+  href        String?
+  category    String              @default("INFORMATION") // URGENT | APPROVALS | TASKS | REMINDERS | INFORMATION
+  priority    String              @default("NORMAL") // LOW | NORMAL | HIGH | URGENT
+  status      NotificationStatus  @default(PENDING)
+  error       String?
+  sentAt      DateTime?
+  readAt      DateTime?
   snoozeUntil DateTime?
-  createdAt  DateTime            @default(now())
+  createdAt   DateTime            @default(now())
 
   @@index([userId, readAt])
   @@index([status])
@@ -1849,12 +1990,12 @@ enum AiMessageRole {
 }
 
 model AiConversation {
-  id        String      @id @default(cuid())
+  id        String       @id @default(cuid())
   userId    String
   title     String?
   module    String?
-  createdAt DateTime    @default(now())
-  updatedAt DateTime    @updatedAt
+  createdAt DateTime     @default(now())
+  updatedAt DateTime     @updatedAt
   messages  AiMessage[]
   usageLogs AiUsageLog[]
 
@@ -1862,31 +2003,31 @@ model AiConversation {
 }
 
 model AiMessage {
-  id             String        @id @default(cuid())
+  id             String         @id @default(cuid())
   conversationId String
   role           AiMessageRole
   content        String
   toolCalls      Json?
   citations      Json?
-  createdAt      DateTime      @default(now())
+  createdAt      DateTime       @default(now())
   conversation   AiConversation @relation(fields: [conversationId], references: [id], onDelete: Cascade)
 
   @@index([conversationId, createdAt])
 }
 
 model AiUsageLog {
-  id             String   @id @default(cuid())
+  id             String          @id @default(cuid())
   userId         String?
   conversationId String?
   action         String
   provider       String?
   model          String?
-  success        Boolean  @default(true)
+  success        Boolean         @default(true)
   error          String?
   inputTokens    Int?
   outputTokens   Int?
   metadata       Json?
-  createdAt      DateTime @default(now())
+  createdAt      DateTime        @default(now())
   conversation   AiConversation? @relation(fields: [conversationId], references: [id], onDelete: SetNull)
 
   @@index([userId, createdAt])
@@ -1894,19 +2035,19 @@ model AiUsageLog {
 }
 
 model AiDocumentAssist {
-  id             String   @id @default(cuid())
-  userId         String
-  documentId     String?
-  originalName   String
-  mimeType       String
-  storagePath    String
-  extractedText  String?
-  extractedJson  Json?
-  summary        String?
-  status         String   @default("PENDING")
-  error          String?
-  createdAt      DateTime @default(now())
-  updatedAt      DateTime @updatedAt
+  id            String   @id @default(cuid())
+  userId        String
+  documentId    String?
+  originalName  String
+  mimeType      String
+  storagePath   String
+  extractedText String?
+  extractedJson Json?
+  summary       String?
+  status        String   @default("PENDING")
+  error         String?
+  createdAt     DateTime @default(now())
+  updatedAt     DateTime @updatedAt
 
   @@index([userId, createdAt])
 }
@@ -1916,12 +2057,12 @@ model AiDocumentAssist {
 // ─────────────────────────────────────────────
 
 model CompanySetting {
-  id             String   @id @default(cuid())
-  key            String   @unique
-  value          String
-  label          String?
-  updatedAt      DateTime @updatedAt
-  createdAt      DateTime @default(now())
+  id        String   @id @default(cuid())
+  key       String   @unique
+  value     String
+  label     String?
+  updatedAt DateTime @updatedAt
+  createdAt DateTime @default(now())
 }
 
 // ─────────────────────────────────────────────
@@ -1955,16 +2096,16 @@ model LeaveRequest {
 }
 
 model AttendanceRecord {
-  id         String   @id @default(cuid())
+  id         String    @id @default(cuid())
   employeeId String
   date       DateTime
   checkIn    DateTime?
   checkOut   DateTime?
-  status     String   @default("PRESENT")
+  status     String    @default("PRESENT")
   notes      String?
-  createdAt  DateTime @default(now())
-  updatedAt  DateTime @updatedAt
-  employee   Employee @relation(fields: [employeeId], references: [id])
+  createdAt  DateTime  @default(now())
+  updatedAt  DateTime  @updatedAt
+  employee   Employee  @relation(fields: [employeeId], references: [id])
 
   @@unique([employeeId, date])
   @@index([date])
@@ -1982,31 +2123,31 @@ enum VehicleStatus {
 }
 
 model Vehicle {
-  id           String        @id @default(cuid())
-  vehicleCode  String        @unique
-  registration String        @unique
+  id           String          @id @default(cuid())
+  vehicleCode  String          @unique
+  registration String          @unique
   type         String
   make         String?
   model        String?
   capacityKg   Float?
-  status       VehicleStatus @default(AVAILABLE)
-  isActive     Boolean       @default(true)
+  status       VehicleStatus   @default(AVAILABLE)
+  isActive     Boolean         @default(true)
   notes        String?
-  createdAt    DateTime      @default(now())
-  updatedAt    DateTime      @updatedAt
+  createdAt    DateTime        @default(now())
+  updatedAt    DateTime        @updatedAt
   trips        TransportTrip[]
 }
 
 model Driver {
-  id          String   @id @default(cuid())
-  driverCode  String   @unique
-  name        String
-  phone       String?
-  licenseNo   String?
-  isActive    Boolean  @default(true)
-  createdAt   DateTime @default(now())
-  updatedAt   DateTime @updatedAt
-  trips       TransportTrip[]
+  id         String          @id @default(cuid())
+  driverCode String          @unique
+  name       String
+  phone      String?
+  licenseNo  String?
+  isActive   Boolean         @default(true)
+  createdAt  DateTime        @default(now())
+  updatedAt  DateTime        @updatedAt
+  trips      TransportTrip[]
 }
 
 enum TripStatus {
@@ -2017,27 +2158,27 @@ enum TripStatus {
 }
 
 model TransportTrip {
-  id              String     @id @default(cuid())
-  tripNo          String     @unique
-  vehicleId       String
-  driverId        String?
-  customerId      String?
-  purpose         String?
-  fromLocation    String?
-  toLocation      String?
-  plannedDate     DateTime?
-  dispatchedAt    DateTime?
-  deliveredAt     DateTime?
-  freightCharge   Decimal?   @db.Decimal(14, 2)
-  status          TripStatus @default(PLANNED)
-  linkedModule    String?
-  linkedEntityId  String?
-  notes           String?
-  createdAt       DateTime   @default(now())
-  updatedAt       DateTime   @updatedAt
-  vehicle         Vehicle    @relation(fields: [vehicleId], references: [id])
-  driver          Driver?    @relation(fields: [driverId], references: [id])
-  customer        Customer?  @relation(fields: [customerId], references: [id])
+  id             String     @id @default(cuid())
+  tripNo         String     @unique
+  vehicleId      String
+  driverId       String?
+  customerId     String?
+  purpose        String?
+  fromLocation   String?
+  toLocation     String?
+  plannedDate    DateTime?
+  dispatchedAt   DateTime?
+  deliveredAt    DateTime?
+  freightCharge  Decimal?   @db.Decimal(14, 2)
+  status         TripStatus @default(PLANNED)
+  linkedModule   String?
+  linkedEntityId String?
+  notes          String?
+  createdAt      DateTime   @default(now())
+  updatedAt      DateTime   @updatedAt
+  vehicle        Vehicle    @relation(fields: [vehicleId], references: [id])
+  driver         Driver?    @relation(fields: [driverId], references: [id])
+  customer       Customer?  @relation(fields: [customerId], references: [id])
 
   @@index([status, plannedDate])
   @@index([vehicleId])
@@ -2056,24 +2197,24 @@ enum ProjectStatus {
 }
 
 model Project {
-  id            String             @id @default(cuid())
-  projectNo     String             @unique
-  name          String
-  customerId    String?
-  managerId     String?
-  vertical      String?
-  status        ProjectStatus      @default(DRAFT)
-  startDate     DateTime?
-  endDate       DateTime?
-  budgetAmount  Decimal?           @db.Decimal(14, 2)
-  notes         String?
-  createdAt     DateTime           @default(now())
-  updatedAt     DateTime           @updatedAt
-  customer      Customer?          @relation(fields: [customerId], references: [id])
-  manager       User?              @relation("ProjectManager", fields: [managerId], references: [id])
-  milestones    ProjectMilestone[]
-  tasks         ProjectTask[]
-  contracts     CommercialContract[]
+  id           String               @id @default(cuid())
+  projectNo    String               @unique
+  name         String
+  customerId   String?
+  managerId    String?
+  vertical     String?
+  status       ProjectStatus        @default(DRAFT)
+  startDate    DateTime?
+  endDate      DateTime?
+  budgetAmount Decimal?             @db.Decimal(14, 2)
+  notes        String?
+  createdAt    DateTime             @default(now())
+  updatedAt    DateTime             @updatedAt
+  customer     Customer?            @relation(fields: [customerId], references: [id])
+  manager      User?                @relation("ProjectManager", fields: [managerId], references: [id])
+  milestones   ProjectMilestone[]
+  tasks        ProjectTask[]
+  contracts    CommercialContract[]
 
   @@index([status])
   @@index([customerId])
@@ -2094,15 +2235,15 @@ model ProjectMilestone {
 }
 
 model ProjectTask {
-  id           String    @id @default(cuid())
-  projectId    String
-  title        String
-  assigneeId   String?
-  status       String    @default("TODO")
-  dueDate      DateTime?
-  createdAt    DateTime  @default(now())
-  updatedAt    DateTime  @updatedAt
-  project      Project   @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  id         String    @id @default(cuid())
+  projectId  String
+  title      String
+  assigneeId String?
+  status     String    @default("TODO")
+  dueDate    DateTime?
+  createdAt  DateTime  @default(now())
+  updatedAt  DateTime  @updatedAt
+  project    Project   @relation(fields: [projectId], references: [id], onDelete: Cascade)
 
   @@index([projectId, status])
 }
@@ -2116,24 +2257,29 @@ enum ContractStatus {
 }
 
 model CommercialContract {
-  id           String         @id @default(cuid())
-  contractNo   String         @unique
-  title        String
-  customerId   String?
-  projectId    String?
-  vertical     String?
-  startDate    DateTime?
-  endDate      DateTime?
-  valueAmount  Decimal?       @db.Decimal(14, 2)
-  status       ContractStatus @default(DRAFT)
-  terms        String?
-  createdAt    DateTime       @default(now())
-  updatedAt    DateTime       @updatedAt
-  customer     Customer?      @relation(fields: [customerId], references: [id])
-  project      Project?       @relation(fields: [projectId], references: [id])
+  id          String         @id @default(cuid())
+  contractNo  String         @unique
+  title       String
+  customerId  String?
+  projectId   String?
+  vertical    String?
+  startDate   DateTime?
+  endDate     DateTime?
+  valueAmount Decimal?       @db.Decimal(14, 2)
+  status      ContractStatus @default(DRAFT)
+  terms       String?
+  createdAt   DateTime       @default(now())
+  updatedAt   DateTime       @updatedAt
+  customer    Customer?      @relation(fields: [customerId], references: [id])
+  project     Project?       @relation(fields: [projectId], references: [id])
+
+  /// The GSTIN (company) this document belongs to
+  companyId String?
+  company   Company? @relation(fields: [companyId], references: [id])
 
   @@index([status, endDate])
   @@index([customerId])
+  @@index([companyId])
 }
 
 // ─────────────────────────────────────────────
@@ -2220,15 +2366,15 @@ model UserFavourite {
 }
 
 model UserDashboardPreference {
-  id         String   @id @default(cuid())
-  userId     String
-  widgetKey  String
-  visible    Boolean  @default(true)
-  sortOrder  Int      @default(0)
-  config     Json?
-  updatedAt  DateTime @updatedAt
-  createdAt  DateTime @default(now())
-  user       User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  id        String   @id @default(cuid())
+  userId    String
+  widgetKey String
+  visible   Boolean  @default(true)
+  sortOrder Int      @default(0)
+  config    Json?
+  updatedAt DateTime @updatedAt
+  createdAt DateTime @default(now())
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
 
   @@unique([userId, widgetKey])
 }
@@ -2286,15 +2432,15 @@ model DocumentTemplate {
 }
 
 model MaterialReservation {
-  id                String   @id @default(cuid())
+  id                String           @id @default(cuid())
   itemId            String
   productionOrderId String?
-  quantity          Decimal  @db.Decimal(14, 3)
-  status            String   @default("ACTIVE") // ACTIVE | RELEASED | CONSUMED
+  quantity          Decimal          @db.Decimal(14, 3)
+  status            String           @default("ACTIVE") // ACTIVE | RELEASED | CONSUMED
   notes             String?
-  createdAt         DateTime @default(now())
-  updatedAt         DateTime @updatedAt
-  item              InventoryItem @relation(fields: [itemId], references: [id], onDelete: Cascade)
+  createdAt         DateTime         @default(now())
+  updatedAt         DateTime         @updatedAt
+  item              InventoryItem    @relation(fields: [itemId], references: [id], onDelete: Cascade)
   productionOrder   ProductionOrder? @relation(fields: [productionOrderId], references: [id], onDelete: SetNull)
 
   @@index([itemId, status])
@@ -2313,35 +2459,35 @@ model NumberSeries {
 }
 
 model ApprovalRule {
-  id            String   @id @default(cuid())
-  code          String   @unique
-  name          String
-  documentType  String   // QUOTATION | PURCHASE_ORDER | DEPOSIT_WAIVER | CREDIT_OVERRIDE | TEST_CERTIFICATE | SETTLEMENT
-  field         String?  // e.g. discountPct, totalAmount
-  operator      String   @default("GTE") // GTE | GT | LTE | EQ
-  threshold     Decimal  @db.Decimal(14, 4)
-  approverRoleCodes Json
-  preventSelfApproval Boolean @default(true)
-  escalationHours Int?
-  enabled       Boolean  @default(true)
-  createdAt     DateTime @default(now())
-  updatedAt     DateTime @updatedAt
-  decisions     ApprovalDecision[]
+  id                  String             @id @default(cuid())
+  code                String             @unique
+  name                String
+  documentType        String // QUOTATION | PURCHASE_ORDER | DEPOSIT_WAIVER | CREDIT_OVERRIDE | TEST_CERTIFICATE | SETTLEMENT
+  field               String? // e.g. discountPct, totalAmount
+  operator            String             @default("GTE") // GTE | GT | LTE | EQ
+  threshold           Decimal            @db.Decimal(14, 4)
+  approverRoleCodes   Json
+  preventSelfApproval Boolean            @default(true)
+  escalationHours     Int?
+  enabled             Boolean            @default(true)
+  createdAt           DateTime           @default(now())
+  updatedAt           DateTime           @updatedAt
+  decisions           ApprovalDecision[]
 }
 
 model ApprovalDecision {
-  id            String   @id @default(cuid())
+  id            String        @id @default(cuid())
   ruleId        String?
   documentType  String
   documentId    String
   documentNo    String?
   requestedById String?
   decidedById   String?
-  decision      String   // PENDING | APPROVED | REJECTED
-  amount        Decimal? @db.Decimal(14, 2)
+  decision      String // PENDING | APPROVED | REJECTED
+  amount        Decimal?      @db.Decimal(14, 2)
   reason        String?
   decidedAt     DateTime?
-  createdAt     DateTime @default(now())
+  createdAt     DateTime      @default(now())
   rule          ApprovalRule? @relation(fields: [ruleId], references: [id], onDelete: SetNull)
 
   @@index([documentType, documentId])
@@ -2349,8 +2495,8 @@ model ApprovalDecision {
 }
 
 model DispatchChallan {
-  id              String   @id @default(cuid())
-  challanNo       String   @unique
+  id              String          @id @default(cuid())
+  challanNo       String          @unique
   salesOrderId    String?
   rentalBookingId String?
   invoiceId       String?
@@ -2362,29 +2508,34 @@ model DispatchChallan {
   ewayBillNo      String?
   dispatchedAt    DateTime?
   notes           String?
-  createdAt       DateTime @default(now())
-  updatedAt       DateTime @updatedAt
-  invoice         Invoice? @relation(fields: [invoiceId], references: [id], onDelete: SetNull)
+  createdAt       DateTime        @default(now())
+  updatedAt       DateTime        @updatedAt
+  invoice         Invoice?        @relation(fields: [invoiceId], references: [id], onDelete: SetNull)
   gateInwards     GateInward[]
   returnReceipts  ReturnReceipt[]
 
+  /// The GSTIN (company) this document belongs to
+  companyId String?
+  company   Company? @relation(fields: [companyId], references: [id])
+
   @@index([salesOrderId])
   @@index([rentalBookingId])
+  @@index([companyId])
 }
 
 model InspectionTemplate {
-  id          String   @id @default(cuid())
-  code        String   @unique
-  name        String
-  qcType      QcType   @default(FINAL)
-  parameters  Json
-  isActive    Boolean  @default(true)
-  createdAt   DateTime @default(now())
-  updatedAt   DateTime @updatedAt
+  id         String   @id @default(cuid())
+  code       String   @unique
+  name       String
+  qcType     QcType   @default(FINAL)
+  parameters Json
+  isActive   Boolean  @default(true)
+  createdAt  DateTime @default(now())
+  updatedAt  DateTime @updatedAt
 }
 
 model AutomationRule {
-  id                    String                 @id @default(cuid())
+  id                    String                @id @default(cuid())
   name                  String
   description           String?
   module                String
@@ -2398,13 +2549,13 @@ model AutomationRule {
   assignedEmployeeId    String?
   notificationUserIds   Json?
   notificationRoleCodes Json?
-  requiresApproval      Boolean                @default(false)
-  enabled               Boolean                @default(false)
-  priority              Int                    @default(100)
+  requiresApproval      Boolean               @default(false)
+  enabled               Boolean               @default(false)
+  priority              Int                   @default(100)
   createdById           String?
   updatedById           String?
-  createdAt             DateTime               @default(now())
-  updatedAt             DateTime               @updatedAt
+  createdAt             DateTime              @default(now())
+  updatedAt             DateTime              @updatedAt
   executions            AutomationExecution[]
 
   @@index([module, enabled])
@@ -2484,20 +2635,20 @@ model OrderMilestone {
 }
 
 model DrawingApproval {
-  id             String     @id @default(cuid())
-  salesOrderId   String
-  productId      String?
-  drawingNo      String?
-  revision       String?
-  status         String     @default("PENDING") // PENDING | APPROVED | REJECTED
-  submittedAt    DateTime   @default(now())
-  approvedAt     DateTime?
+  id              String     @id @default(cuid())
+  salesOrderId    String
+  productId       String?
+  drawingNo       String?
+  revision        String?
+  status          String     @default("PENDING") // PENDING | APPROVED | REJECTED
+  submittedAt     DateTime   @default(now())
+  approvedAt      DateTime?
   customerRemarks String?
   internalRemarks String?
-  documentId     String?
-  createdAt      DateTime   @default(now())
-  updatedAt      DateTime   @updatedAt
-  salesOrder     SalesOrder @relation(fields: [salesOrderId], references: [id], onDelete: Cascade)
+  documentId      String?
+  createdAt       DateTime   @default(now())
+  updatedAt       DateTime   @updatedAt
+  salesOrder      SalesOrder @relation(fields: [salesOrderId], references: [id], onDelete: Cascade)
 
   @@index([salesOrderId])
 }
@@ -2521,10 +2672,15 @@ model MaterialIssue {
   parent            MaterialIssue?      @relation("IssueTree", fields: [parentIssueId], references: [id], onDelete: SetNull)
   children          MaterialIssue[]     @relation("IssueTree")
 
+  /// The GSTIN (company) this document belongs to
+  companyId String?
+  company   Company? @relation(fields: [companyId], references: [id])
+
   @@index([productionOrderId])
   @@index([workOrderId])
   @@index([salesOrderId])
   @@index([parentIssueId])
+  @@index([companyId])
 }
 
 model MaterialIssueLine {
@@ -2551,7 +2707,12 @@ model FinishedGoodsReceipt {
   createdById       String?
   createdAt         DateTime @default(now())
 
+  /// The GSTIN (company) this document belongs to
+  companyId String?
+  company   Company? @relation(fields: [companyId], references: [id])
+
   @@index([productionOrderId])
+  @@index([companyId])
 }
 
 model CalibrationRecord {
@@ -2590,24 +2751,29 @@ model Tender {
   createdAt      DateTime  @default(now())
   updatedAt      DateTime  @updatedAt
 
+  /// The GSTIN (company) this document belongs to
+  companyId String?
+  company   Company? @relation(fields: [companyId], references: [id])
+
   @@index([status])
   @@index([deadline])
+  @@index([companyId])
 }
 
 model VendorRating {
-  id            String   @id @default(cuid())
+  id            String    @id @default(cuid())
   vendorId      String
   periodStart   DateTime?
   periodEnd     DateTime?
-  quality       Decimal  @db.Decimal(3, 1)
-  delivery      Decimal  @db.Decimal(3, 1)
-  price         Decimal  @db.Decimal(3, 1)
-  communication Decimal  @db.Decimal(3, 1)
-  overall       Decimal  @db.Decimal(3, 1)
+  quality       Decimal   @db.Decimal(3, 1)
+  delivery      Decimal   @db.Decimal(3, 1)
+  price         Decimal   @db.Decimal(3, 1)
+  communication Decimal   @db.Decimal(3, 1)
+  overall       Decimal   @db.Decimal(3, 1)
   remarks       String?
   createdById   String?
-  createdAt     DateTime @default(now())
-  vendor        Vendor   @relation(fields: [vendorId], references: [id], onDelete: Cascade)
+  createdAt     DateTime  @default(now())
+  vendor        Vendor    @relation(fields: [vendorId], references: [id], onDelete: Cascade)
 
   @@index([vendorId])
 }
@@ -2643,8 +2809,13 @@ model CommissioningReport {
   createdAt         DateTime  @default(now())
   updatedAt         DateTime  @updatedAt
 
+  /// The GSTIN (company) this document belongs to
+  companyId String?
+  company   Company? @relation(fields: [companyId], references: [id])
+
   @@index([salesOrderId])
   @@index([equipmentId])
+  @@index([companyId])
 }
 
 // ─────────────────────────────────────────────
@@ -2652,46 +2823,51 @@ model CommissioningReport {
 // ─────────────────────────────────────────────
 
 model OilSample {
-  id              String          @id @default(cuid())
-  sampleNo        String          @unique
-  customerId      String?
-  siteName        String?
-  equipmentId     String?
-  transformerTag  String?
-  assetName       String?
-  collectedAt     DateTime
-  collectedBy     String?
-  chainOfCustody  Json?
-  status          String          @default("COLLECTED") // COLLECTED | IN_TRANSIT | RECEIVED | TESTING | COMPLETED | CANCELLED
-  location        String?
-  notes           String?
-  createdById     String?
-  createdAt       DateTime        @default(now())
-  updatedAt       DateTime        @updatedAt
-  customer        Customer?       @relation(fields: [customerId], references: [id], onDelete: SetNull)
-  tests           OilTestResult[]
+  id             String          @id @default(cuid())
+  sampleNo       String          @unique
+  customerId     String?
+  siteName       String?
+  equipmentId    String?
+  transformerTag String?
+  assetName      String?
+  collectedAt    DateTime
+  collectedBy    String?
+  chainOfCustody Json?
+  status         String          @default("COLLECTED") // COLLECTED | IN_TRANSIT | RECEIVED | TESTING | COMPLETED | CANCELLED
+  location       String?
+  notes          String?
+  createdById    String?
+  createdAt      DateTime        @default(now())
+  updatedAt      DateTime        @updatedAt
+  customer       Customer?       @relation(fields: [customerId], references: [id], onDelete: SetNull)
+  tests          OilTestResult[]
+
+  /// The GSTIN (company) this document belongs to
+  companyId String?
+  company   Company? @relation(fields: [companyId], references: [id])
 
   @@index([customerId])
   @@index([status])
   @@index([collectedAt])
   @@index([transformerTag])
+  @@index([companyId])
 }
 
 model OilTestResult {
-  id                String    @id @default(cuid())
-  sampleId          String
-  testType          String // DGA | BDV | MOISTURE | ACIDITY | NAS | OTHER
-  testedAt          DateTime?
-  results           Json?
-  aiInterpretation  String?
-  engineerApproved  Boolean   @default(false)
-  approvedById      String?
-  approvedAt        DateTime?
-  status            String    @default("DRAFT") // DRAFT | READY | APPROVED | REJECTED
-  notes             String?
-  createdAt         DateTime  @default(now())
-  updatedAt         DateTime  @updatedAt
-  sample            OilSample @relation(fields: [sampleId], references: [id], onDelete: Cascade)
+  id               String    @id @default(cuid())
+  sampleId         String
+  testType         String // DGA | BDV | MOISTURE | ACIDITY | NAS | OTHER
+  testedAt         DateTime?
+  results          Json?
+  aiInterpretation String?
+  engineerApproved Boolean   @default(false)
+  approvedById     String?
+  approvedAt       DateTime?
+  status           String    @default("DRAFT") // DRAFT | READY | APPROVED | REJECTED
+  notes            String?
+  createdAt        DateTime  @default(now())
+  updatedAt        DateTime  @updatedAt
+  sample           OilSample @relation(fields: [sampleId], references: [id], onDelete: Cascade)
 
   @@index([sampleId])
   @@index([testType])
@@ -2727,25 +2903,30 @@ model PriceListItem {
 }
 
 model ExportOrder {
-  id                  String    @id @default(cuid())
-  exportNo            String    @unique
-  salesOrderId        String?
-  customerId          String?
-  destinationCountry  String?
-  incoterm            String?
-  currency            String    @default("USD")
-  fxRate              Decimal?  @db.Decimal(14, 6)
-  shippingStatus      String    @default("DRAFT") // DRAFT | BOOKED | SHIPPED | CLEARED | DELIVERED | CANCELLED
-  siteLocationId      String?
-  documentsJson       Json?
-  notes               String?
-  createdAt           DateTime  @default(now())
-  updatedAt           DateTime  @updatedAt
-  customer            Customer? @relation(fields: [customerId], references: [id], onDelete: SetNull)
-  siteLocation        SiteLocation? @relation(fields: [siteLocationId], references: [id], onDelete: SetNull)
+  id                 String        @id @default(cuid())
+  exportNo           String        @unique
+  salesOrderId       String?
+  customerId         String?
+  destinationCountry String?
+  incoterm           String?
+  currency           String        @default("USD")
+  fxRate             Decimal?      @db.Decimal(14, 6)
+  shippingStatus     String        @default("DRAFT") // DRAFT | BOOKED | SHIPPED | CLEARED | DELIVERED | CANCELLED
+  siteLocationId     String?
+  documentsJson      Json?
+  notes              String?
+  createdAt          DateTime      @default(now())
+  updatedAt          DateTime      @updatedAt
+  customer           Customer?     @relation(fields: [customerId], references: [id], onDelete: SetNull)
+  siteLocation       SiteLocation? @relation(fields: [siteLocationId], references: [id], onDelete: SetNull)
+
+  /// The GSTIN (company) this document belongs to
+  companyId String?
+  company   Company? @relation(fields: [companyId], references: [id])
 
   @@index([customerId])
   @@index([shippingStatus])
+  @@index([companyId])
 }
 
 model SiteLocation {
@@ -2773,9 +2954,14 @@ model EmdLedger {
   createdAt  DateTime  @default(now())
   customer   Customer? @relation(fields: [customerId], references: [id], onDelete: SetNull)
 
+  /// The GSTIN (company) this document belongs to
+  companyId String?
+  company   Company? @relation(fields: [companyId], references: [id])
+
   @@index([customerId])
   @@index([tenderId])
   @@index([entryType])
+  @@index([companyId])
 }
 
 /// Generic operational records for scaffolded ERP modules (001–120 gaps).
@@ -2816,20 +3002,25 @@ model GateInward {
   challan     DispatchChallan? @relation(fields: [challanId], references: [id], onDelete: SetNull)
   lines       GateInwardLine[]
 
+  /// The GSTIN (company) this document belongs to
+  companyId String?
+  company   Company? @relation(fields: [companyId], references: [id])
+
   @@index([challanId])
   @@index([receivedAt])
+  @@index([companyId])
 }
 
 model GateInwardLine {
-  id             String     @id @default(cuid())
-  gateInwardId   String
-  description    String
-  quantity       Decimal    @db.Decimal(14, 3)
-  unit           String     @default("NOS")
-  batchNo        String?
-  heatNo         String?
-  serialNumbers  String?
-  gateInward     GateInward @relation(fields: [gateInwardId], references: [id], onDelete: Cascade)
+  id            String     @id @default(cuid())
+  gateInwardId  String
+  description   String
+  quantity      Decimal    @db.Decimal(14, 3)
+  unit          String     @default("NOS")
+  batchNo       String?
+  heatNo        String?
+  serialNumbers String?
+  gateInward    GateInward @relation(fields: [gateInwardId], references: [id], onDelete: Cascade)
 
   @@index([gateInwardId])
 }
@@ -2845,7 +3036,12 @@ model ReturnReceipt {
   challan     DispatchChallan     @relation(fields: [challanId], references: [id], onDelete: Cascade)
   lines       ReturnReceiptLine[]
 
+  /// The GSTIN (company) this document belongs to
+  companyId String?
+  company   Company? @relation(fields: [companyId], references: [id])
+
   @@index([challanId])
+  @@index([companyId])
 }
 
 model ReturnReceiptLine {
@@ -2866,34 +3062,39 @@ model ReturnReceiptLine {
 
 /// Supplier invoice registered for three-way match against the live PO and GRN.
 model SupplierBill {
-  id                  String             @id @default(cuid())
-  billNo              String             @unique
-  vendorBillNo        String
-  vendorId            String
-  poId                String?
-  grnId               String?
-  billDate            DateTime           @default(now())
-  taxableAmount       Decimal            @default(0) @db.Decimal(14, 2)
-  cgst                Decimal            @default(0) @db.Decimal(14, 2)
-  sgst                Decimal            @default(0) @db.Decimal(14, 2)
-  igst                Decimal            @default(0) @db.Decimal(14, 2)
-  freight             Decimal            @default(0) @db.Decimal(14, 2)
-  totalAmount         Decimal            @default(0) @db.Decimal(14, 2)
-  status              String             @default("REGISTERED")
-  matchNotes          String?
-  eligibleForPayment  Boolean            @default(false)
-  createdById         String?
-  createdAt           DateTime           @default(now())
-  updatedAt           DateTime           @updatedAt
-  vendor              Vendor             @relation(fields: [vendorId], references: [id])
-  po                  PurchaseOrder?     @relation(fields: [poId], references: [id], onDelete: SetNull)
-  grn                 GoodsReceipt?      @relation(fields: [grnId], references: [id], onDelete: SetNull)
-  lines               SupplierBillLine[]
+  id                 String             @id @default(cuid())
+  billNo             String             @unique
+  vendorBillNo       String
+  vendorId           String
+  poId               String?
+  grnId              String?
+  billDate           DateTime           @default(now())
+  taxableAmount      Decimal            @default(0) @db.Decimal(14, 2)
+  cgst               Decimal            @default(0) @db.Decimal(14, 2)
+  sgst               Decimal            @default(0) @db.Decimal(14, 2)
+  igst               Decimal            @default(0) @db.Decimal(14, 2)
+  freight            Decimal            @default(0) @db.Decimal(14, 2)
+  totalAmount        Decimal            @default(0) @db.Decimal(14, 2)
+  status             String             @default("REGISTERED")
+  matchNotes         String?
+  eligibleForPayment Boolean            @default(false)
+  createdById        String?
+  createdAt          DateTime           @default(now())
+  updatedAt          DateTime           @updatedAt
+  vendor             Vendor             @relation(fields: [vendorId], references: [id])
+  po                 PurchaseOrder?     @relation(fields: [poId], references: [id], onDelete: SetNull)
+  grn                GoodsReceipt?      @relation(fields: [grnId], references: [id], onDelete: SetNull)
+  lines              SupplierBillLine[]
+
+  /// The GSTIN (company) this document belongs to
+  companyId String?
+  company   Company? @relation(fields: [companyId], references: [id])
 
   @@unique([vendorId, vendorBillNo])
   @@index([status])
   @@index([poId])
   @@index([grnId])
+  @@index([companyId])
 }
 
 model SupplierBillLine {
@@ -2968,4 +3169,177 @@ model FinancialYearClose {
   closedAt  DateTime?
   notes     String?
   createdAt DateTime  @default(now())
+}
+
+// ─── Phase 1 foundation: companies (GSTINs), financial years, series, links ───
+
+/// One row per GST registration / legal entity. Masters are shared; documents and books belong to one company.
+model Company {
+  id                 String   @id @default(cuid())
+  /// Short code used in document numbers, e.g. "SP" → SP/TI/26-27/0001
+  code               String   @unique
+  legalName          String
+  tradeName          String?
+  gstin              String   @unique
+  pan                String
+  cin                String?
+  stateCode          String
+  stateName          String
+  addressLine1       String
+  addressLine2       String?
+  city               String
+  pincode            String
+  phone              String?
+  email              String?
+  website            String?
+  logoPath           String?
+  bankName           String?
+  bankAccountNo      String?
+  bankIfsc           String?
+  bankBranch         String?
+  /// IRN must be generated before a tax invoice is finally printed
+  einvoiceApplicable Boolean  @default(false)
+  /// Letterhead footer / declaration printed on documents
+  letterheadFooter   String?
+  isDefault          Boolean  @default(false)
+  isActive           Boolean  @default(true)
+  createdAt          DateTime @default(now())
+  updatedAt          DateTime @updatedAt
+
+  financialYears        FinancialYear[]
+  series                DocSeries[]
+  users                 UserCompany[]
+  links                 DocumentLink[]
+  termsTemplates        TermsTemplate[]
+  leads                 Lead[]
+  quotations            Quotation[]
+  salesOrders           SalesOrder[]
+  proformaInvoices      ProformaInvoice[]
+  invoices              Invoice[]
+  payments              Payment[]
+  expenses              Expense[]
+  journalEntrys         JournalEntry[]
+  purchaseRequisitions  PurchaseRequisition[]
+  requestForQuotations  RequestForQuotation[]
+  purchaseOrders        PurchaseOrder[]
+  goodsReceipts         GoodsReceipt[]
+  supplierBills         SupplierBill[]
+  gateInwards           GateInward[]
+  returnReceipts        ReturnReceipt[]
+  materialIssues        MaterialIssue[]
+  finishedGoodsReceipts FinishedGoodsReceipt[]
+  stockTransactions     StockTransaction[]
+  productionOrders      ProductionOrder[]
+  workOrders            WorkOrder[]
+  qualityInspections    QualityInspection[]
+  rentalBookings        RentalBooking[]
+  rentalAgreements      RentalAgreement[]
+  rentalSettlements     RentalSettlement[]
+  serviceRequests       ServiceRequest[]
+  jobCards              JobCard[]
+  amcContracts          AmcContract[]
+  dispatchChallans      DispatchChallan[]
+  commissioningReports  CommissioningReport[]
+  tenders               Tender[]
+  oilSamples            OilSample[]
+  exportOrders          ExportOrder[]
+  commercialContracts   CommercialContract[]
+  emdLedgers            EmdLedger[]
+  vendorQuotations      VendorQuotation[]
+}
+
+model FinancialYear {
+  id        String    @id @default(cuid())
+  companyId String
+  /// "26-27"
+  code      String
+  startDate DateTime  @db.Date
+  endDate   DateTime  @db.Date
+  isCurrent Boolean   @default(false)
+  isClosed  Boolean   @default(false)
+  closedAt  DateTime?
+  createdAt DateTime  @default(now())
+  updatedAt DateTime  @updatedAt
+
+  company Company     @relation(fields: [companyId], references: [id])
+  series  DocSeries[]
+
+  @@unique([companyId, code])
+}
+
+/// Which companies a user may work in.
+model UserCompany {
+  id        String   @id @default(cuid())
+  userId    String
+  companyId String
+  isDefault Boolean  @default(false)
+  createdAt DateTime @default(now())
+
+  user    User    @relation(fields: [userId], references: [id], onDelete: Cascade)
+  company Company @relation(fields: [companyId], references: [id], onDelete: Cascade)
+
+  @@unique([userId, companyId])
+  @@index([companyId])
+}
+
+/// Document number series per company × document type × financial year.
+model DocSeries {
+  id        String   @id @default(cuid())
+  companyId String
+  fyId      String
+  /// Code from the domain registry, e.g. "TI", "QTN", "PO"
+  docType   String
+  prefix    String
+  pattern   String   @default("{CO}/{PREFIX}/{FY}/{SEQ}")
+  padding   Int      @default(4)
+  /// Last number issued (0 = none yet)
+  lastValue Int      @default(0)
+  isActive  Boolean  @default(true)
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  company Company       @relation(fields: [companyId], references: [id])
+  fy      FinancialYear @relation(fields: [fyId], references: [id])
+
+  @@unique([companyId, docType, fyId])
+}
+
+/// Parent → child link between any two documents (the chain strip).
+model DocumentLink {
+  id          String   @id @default(cuid())
+  companyId   String?
+  parentType  String
+  parentId    String
+  parentNo    String?
+  childType   String
+  childId     String
+  childNo     String?
+  createdById String?
+  createdAt   DateTime @default(now())
+
+  company Company? @relation(fields: [companyId], references: [id])
+
+  @@unique([parentType, parentId, childType, childId])
+  @@index([parentType, parentId])
+  @@index([childType, childId])
+}
+
+/// Terms & conditions blocks for quotations, orders, POs and invoices.
+model TermsTemplate {
+  id        String   @id @default(cuid())
+  /// null = available to every company
+  companyId String?
+  code      String   @unique
+  name      String
+  /// Document type the terms apply to, e.g. "QTN", "PO"; null = any
+  docType   String?
+  body      String
+  isDefault Boolean  @default(false)
+  isActive  Boolean  @default(true)
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  company Company? @relation(fields: [companyId], references: [id])
+
+  @@index([docType])
 }

@@ -534,7 +534,7 @@ async function main() {
     },
   });
 
-  const eq = await prisma.rentalEquipment.upsert({
+  const eq = await prisma.machine.upsert({
     where: { equipmentCode: 'EQP-0001' },
     update: {},
     create: {
@@ -584,7 +584,7 @@ async function main() {
         },
       },
     });
-    await prisma.rentalEquipment.update({ where: { id: eq.id }, data: { status: 'RESERVED' } });
+    await prisma.machine.update({ where: { id: eq.id }, data: { status: 'RESERVED' } });
   }
 
   const sr = await prisma.serviceRequest.upsert({
