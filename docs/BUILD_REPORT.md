@@ -295,3 +295,93 @@ Automated checks:
 - Payments do not post to the ledger yet (Phase 7). TDS on bills is recorded but not computed.
 - ITC-04 is a working report on screen. The JSON for the GST portal comes with Statutory (Phase 7).
 - The vendor rating used in quote ranking has no entry screen yet. Ranking works on price and lead time.
+
+## Phase 4 — Production, QC, Dispatch, Sales billing
+
+### What was built
+
+**Rules in `packages/domain/src/billing.ts`** (pure, unit-tested):
+- Job card stages: Planned → Fabrication → Assembly → Wiring → Testing → Painting → Completed. A stage moves one step forward, or back for rework. Completed is final.
+- FAT pass / fail. Outlet BDV must be ≥ `oil.bdvMinKv` and moisture ≤ `oil.ppmMax`. Vacuum must be ≤ `fat.vacuumMaxMbar`, flow ≥ `fat.flowMinPct`% of the machine's rated LPH, and heaters & controls OK. Every failed check is named with its limit.
+- Warranty runs from the commissioning date for N months; the last day is inclusive (15-04-2026 + 12 → 14-04-2027).
+- Dispatch serial check: a finished-machine line needs a serial and quantity 1, and no serial appears twice.
+- Credit notes:
+  - Never more than what is left on the invoice after earlier credit notes.
+  - Section 34 limit: 30 November after the invoice's financial year.
+  - A credit note reduces the invoice balance. Any excess stays on the note as customer credit.
+  - A debit note is a separate receivable.
+- E-invoice:
+  - An IRN is needed only for B2B documents (the buyer has a GSTIN) of an e-invoice company.
+  - Final print waits for the IRN. An IRN can be cancelled within 24 hours.
+  - The IRP payload (NIC schema 1.1) is built with a pre-flight list of what the IRP would reject: GSTINs, 6-digit pincodes, 4–8 digit HSN, totals.
+- E-way bill: needed above ₹50,000 of goods (`ewb.threshold`); services (SAC 99…) never need one. Validity is 1 day per 200 km.
+- Credit and debit notes copy the invoice lines but do not use up their quantity, so several price-difference notes are possible.
+
+**Engine hooks (`apps/api/src/modules/billing/`):**
+- **Job card** (SO → JC):
+  - One job card per machine, never more than the order quantity.
+  - With no serial chosen, a new machine is registered (serial `SP-yymm-nnnn`) and reserved for the customer.
+  - Released on approval. **Production progress** moves it through the stages.
+  - *Complete* adds up the material issued against the machine (MIS less MRN, at stock value). It receives the machine into the finished-goods store at that cost and records BUILT with the cost on the timeline.
+  - Cancelling releases the serial.
+- **FAT** (JC → FAT): only after the job card is completed. Pass / fail is worked out on submit and stored, with a FAT event on the timeline. A failed FAT can become a **rework note**, followed by a fresh FAT.
+- **Test certificate**: only from a passed FAT. It sets the warranty months.
+- **Packing list** from the test certificate: one line for the machine (serial, the SO line's rate and HSN), linked to the order line so delivery against the order is tracked.
+- **Delivery challan**:
+  - Defaults to the finished-goods store. The serial check runs on submit.
+  - A machine must have a passed FAT, cannot already be dispatched or installed, and cannot be on two challans.
+  - Approval takes the machine out of stock and sets it DISPATCHED, with the customer and site and a timeline entry.
+  - Cancelling puts it back.
+- **Tax invoice**: a machine line records SOLD with the revenue on the timeline.
+  - An invoice with a live IRN cannot be cancelled: cancel the IRN within 24 hours, or issue a credit note.
+  - An invoice with live notes cannot be cancelled either.
+- **Credit note** (TI → CN): checked on submit. Approval allocates it against the invoice balance (allocation kind CREDIT_NOTE); cancelling reverses it.
+- **Debit note** (TI → DN): counts as a receivable. It appears in open invoices, receipts settle it, and it counts toward credit exposure. Unadjusted credit notes reduce credit exposure.
+- **Installation & commissioning** (TI → ICR): the machine becomes SOLD_INSTALLED with installed date, warranty start / end and site, plus an INSTALLED event.
+- **E-invoice gateway** (`einvoice.gateway.ts`), credentials from env only:
+  - `EINVOICE_MODE=sandbox` (default) computes the IRN exactly as the IRP does (SHA-256 of GSTIN + FY + type + number). It returns ack no., a JWT-shaped signed QR and EWB numbers, all marked SANDBOX.
+  - `gsp` posts to `EINVOICE_GSP_URL` with the credentials in the `EINVOICE_*` variables.
+  - Every IRN / cancel / EWB is audited.
+- **Endpoints:**
+  - `GET|POST production/job-cards/:id/progress|stage`
+  - `GET billing/:type/:id/einvoice`
+  - `POST billing/:type/:id/irn`, `…/irn/cancel`
+  - `POST billing/invoices/:id/ewb`
+  - `GET billing/invoices/:id/notes`
+- **PDF**: a B2B invoice of an e-invoice company without an IRN carries an **IRN PENDING** watermark and the red "not valid as a final tax invoice" line. Once the IRN exists, the IRN, ack and QR print.
+
+**Web panels on the document screen** (`billing-extras.tsx`):
+- *Production progress* on a job card: stage stepper, Move / Complete / Send back, machine, material cost against budget, FATs and issues.
+- *FAT result* table with each reading against its limit.
+- *E-invoice & e-way bill* on TI / CN / DN: SANDBOX badge, pre-flight list, Generate IRN, Cancel IRN (reason + remark), E-way bill (vehicle, km, transporter).
+- *Credit / debit notes against this invoice* with the net receivable.
+- Invoice totals now read "Less received / adjusted"; receipts show "Allocated / Not yet allocated".
+
+### How to test
+
+```bash
+npm run db:seed && npm run build
+python3 scripts/smoke-v2.py && python3 scripts/demo-v2.py
+```
+
+1. Open an approved SO for a machine and press **F9** → *Job card*. The machine serial is allotted. Submit (release) it.
+2. On **Production progress**, move through the stages. Issue material from Stores → Material issue with the machine serial. Press **Complete job card**: the material cost shows, and Stores → Stock has the machine in Finished Goods.
+3. **F9** → *FAT report* with BDV 55 kV and submit. The FAT result shows *Fail* for BDV. **F9** on it offers *Rework note*; a test certificate is refused. Make a new FAT from the job card with BDV 72 and flow 5,800: it passes.
+4. Test certificate → packing list → delivery challan. The machine record shows DISPATCHED, and the timeline shows BUILT, FAT, DISPATCHED.
+5. **F9** → *Tax invoice*, then submit. The print says IRN PENDING. In **E-invoice & e-way bill**, press **Generate IRN**, then **E-way bill** (vehicle GJ06AB1234, 120 km). Try *Cancel doc*: it is refused while the IRN is live.
+6. **F9** → *Raise credit note*, set the rate to 10,000 and submit. The invoice balance drops by ₹11,800 and the notes panel shows it. A credit note for the full invoice is now refused.
+7. **F9** → *Installation report*. The machine becomes *sold installed*, with the warranty from the commissioning date.
+
+Automated checks:
+- Domain: 86 tests, 14 new: stages, FAT ×3, warranty, serial check, CN deadline / limit / effect, IRN rules ×2, EWB, IRP payload, notes not using up quantity.
+- `smoke-v2.py`: 30 new Phase 4 checks.
+- `demo-v2.py`: new production lane.
+
+### Known gaps
+
+- **GSP mode is not tested against a live GSP**: there is no network access or credentials here. Each GSP has its own authentication (token call, encryption keys). `EinvoiceGateway.gspCall` must be adapted to the chosen GSP before going live. Sandbox mode is fully working.
+- E-way bill cancel / extend and Part-B vehicle update are not built. Cancelling the IRN clears the EWB locally only.
+- A credit note for returned goods does not bring stock back: record the return with a material return note.
+- The finished-goods receipt does not include labour or overhead. Costing (Phase 7) adds them.
+- IRN on credit / debit notes uses the same panel, but the sandbox does not check them against the original invoice's IRN.
+- The seeded machine item had no HSN; the seed now sets 84212300. Real items need correct HSN codes, or the IRN pre-flight blocks them.

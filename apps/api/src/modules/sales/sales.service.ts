@@ -14,6 +14,8 @@ import { assertPerm, type Ctx } from '../../core/company-context.js';
 type Tx = Prisma.TransactionClient;
 type Db = Tx | PrismaService;
 const LIVE = ['APPROVED', 'CLOSED'];
+/** documents the customer owes on: tax invoices and debit notes */
+const RECEIVABLE = ['TI', 'DN'];
 const LOST_CODES = LOST_REASONS.map((o) => o.value);
 const today = () => new Date().toISOString().slice(0, 10);
 const iso = (d: Date | null | undefined) => (d ? d.toISOString().slice(0, 10) : null);
@@ -94,8 +96,8 @@ export class SalesService implements OnModuleInit {
     if (!customerId) return creditCheck({ creditLimit: 0, outstanding: 0, orderValue, mode });
     const cust = await db.customer.findUnique({ where: { id: customerId }, select: { creditLimit: true } });
     const [inv, adv, orders] = await Promise.all([
-      db.doc.aggregate({ where: { customerId, docType: 'TI', status: { in: LIVE } }, _sum: { balanceDue: true } }),
-      db.doc.aggregate({ where: { customerId, docType: 'RCPT', status: { in: LIVE }, NOT: { data: { path: ['isDeposit'], equals: true } } }, _sum: { balanceDue: true } }),
+      db.doc.aggregate({ where: { customerId, docType: { in: RECEIVABLE }, status: { in: LIVE } }, _sum: { balanceDue: true } }),
+      db.doc.aggregate({ where: { customerId, docType: { in: ['RCPT', 'CN'] }, status: { in: LIVE }, NOT: { data: { path: ['isDeposit'], equals: true } } }, _sum: { balanceDue: true } }),
       db.doc.findMany({
         where: { customerId, docType: 'SO', status: 'APPROVED', convertState: { not: 'FULL' }, ...(excludeOrderId ? { id: { not: excludeOrderId } } : {}) },
         include: { lines: true },
@@ -206,7 +208,7 @@ export class SalesService implements OnModuleInit {
     }
     // plain receipt: settle the customer's open invoices in this company, oldest first
     const open = await tx.doc.findMany({
-      where: { companyId: ctx.companyId, customerId: doc.customerId, docType: 'TI', status: { in: LIVE }, balanceDue: { gt: 0 } },
+      where: { companyId: ctx.companyId, customerId: doc.customerId, docType: { in: RECEIVABLE }, status: { in: LIVE }, balanceDue: { gt: 0 } },
       orderBy: [{ docDate: 'asc' }, { docNo: 'asc' }], select: { id: true },
     });
     if (open.length) await this.settle(tx, ctx, doc.id, open.map((o) => o.id));
@@ -228,7 +230,8 @@ export class SalesService implements OnModuleInit {
 
   private async applyAllocation(tx: Tx, ctx: Ctx, kind: 'SETTLE' | 'ADJUST', receiptId: string, invoiceId: string, amount: string) {
     const amt = dec(amount);
-    await tx.docAllocation.create({ data: { companyId: ctx.companyId, kind, fromDocId: receiptId, fromType: 'RCPT', toDocId: invoiceId, toType: 'TI', amount: amt.toFixed(2), createdById: ctx.user.id } });
+    const target = await tx.doc.findUniqueOrThrow({ where: { id: invoiceId }, select: { docType: true } });
+    await tx.docAllocation.create({ data: { companyId: ctx.companyId, kind, fromDocId: receiptId, fromType: 'RCPT', toDocId: invoiceId, toType: target.docType, amount: amt.toFixed(2), createdById: ctx.user.id } });
     await tx.doc.update({ where: { id: receiptId }, data: { adjustedTotal: { increment: amt.toFixed(2) }, balanceDue: { decrement: amt.toFixed(2) } } });
     const inv = await tx.doc.update({ where: { id: invoiceId }, data: { adjustedTotal: { increment: amt.toFixed(2) }, balanceDue: { decrement: amt.toFixed(2) } } });
     if (dec(inv.balanceDue).lte(0) && inv.stage !== 'PAID') await tx.doc.update({ where: { id: invoiceId }, data: { stage: 'PAID' } });
@@ -326,7 +329,7 @@ export class SalesService implements OnModuleInit {
   async openInvoices(ctx: Ctx, customerId: string) {
     this.engine.assertCan(ctx, 'TI', 'view');
     return this.prisma.doc.findMany({
-      where: { companyId: ctx.companyId, customerId, docType: 'TI', status: { in: LIVE }, balanceDue: { gt: 0 } },
+      where: { companyId: ctx.companyId, customerId, docType: { in: RECEIVABLE }, status: { in: LIVE }, balanceDue: { gt: 0 } },
       select: { id: true, docNo: true, docDate: true, grandTotal: true, adjustedTotal: true, balanceDue: true, dueDate: true },
       orderBy: { docDate: 'asc' },
     });
@@ -338,7 +341,7 @@ export class SalesService implements OnModuleInit {
     const c = await this.prisma.customer.findUnique({ where: { id: customerId }, select: { id: true, companyName: true, creditLimit: true, creditDays: true } });
     if (!c) throw notFound('Customer');
     const overdue = await this.prisma.doc.aggregate({
-      where: { customerId, docType: 'TI', status: { in: LIVE }, balanceDue: { gt: 0 }, dueDate: { lt: new Date(`${today()}T00:00:00Z`) } },
+      where: { customerId, docType: { in: RECEIVABLE }, status: { in: LIVE }, balanceDue: { gt: 0 }, dueDate: { lt: new Date(`${today()}T00:00:00Z`) } },
       _sum: { balanceDue: true }, _count: true,
     });
     return { customer: c, ...(await this.credit(this.prisma, customerId, orderValue)), overdue: overdue._sum.balanceDue?.toString() ?? '0', overdueCount: overdue._count };

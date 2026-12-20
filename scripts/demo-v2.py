@@ -70,4 +70,34 @@ try:
     print(f'  {ob["docNo"]} → {ind["docNo"]} → {po["docNo"]} → {grn["docNo"]} → {pb["docNo"]} → {pay["docNo"]}')
 except SystemExit as e:
     print('  stopped:', e)
+
+print('Production lane: SO → job card (stages, material) → FAT → test certificate → packing list → delivery challan → tax invoice (IRN, e-way bill) → installation')
+try:
+    so2 = submit('SO', call('POST', '/docs/SO', {'customerId': cust['id'], 'fields': {'deliveryDate': LATER, 'refNo': f'PO/{int(time.time()) % 100000}'},
+        'lines': [{'itemId': item['id'], 'description': item['label'], 'qty': '1', 'rate': '1850000', 'taxRatePct': '18'}]}))
+    jc = submit('JC', convert('SO', so2, 'JC', {'quotedCost': '1100000'}))
+    for st in ['FABRICATION', 'ASSEMBLY', 'WIRING', 'TESTING', 'PAINTING']:
+        call('POST', f'/production/job-cards/{jc["id"]}/stage', {'stage': st})
+    htr = first('product', 'RM-HTR6')
+    try:
+        submit('MIS', call('POST', '/docs/MIS', {'fields': {'warehouseId': raw['id'], 'machineId': jc['machineId'], 'issuedTo': 'Assembly bay'}, 'lines': [{'itemId': htr['id'], 'description': htr['label'], 'qty': '1', 'rate': '0'}]}))
+    except SystemExit as e:
+        print('  (material issue skipped:', str(e)[:80], ')')
+    call('POST', f'/production/job-cards/{jc["id"]}/stage', {'stage': 'COMPLETED'})
+    fat = submit('FAT', convert('JC', jc, 'FAT', {'vacuumMbar': '0.7', 'flowLph': '5900', 'outletBdvKv': '74', 'outletPpm': '6', 'heaterOk': True, 'witness': 'Customer QA'}))
+    tc = submit('TC', convert('FAT', fat, 'TC', {'warrantyMonths': 12}))
+    pl = submit('PL', convert('TC', tc, 'PL'))
+    dc = submit('DC', convert('PL', pl, 'DC', {'vehicleNo': 'GJ06AB1234', 'transporter': 'VRL Logistics', 'lrNo': 'LR-DEMO'}))
+    ti2 = submit('TI', convert('DC', dc, 'TI', {'kind': 'MACHINE', 'dueDate': LATER}))
+    extra = ''
+    try:
+        irn = call('POST', f'/billing/TI/{ti2["id"]}/irn', {})
+        ewb = call('POST', f'/billing/invoices/{ti2["id"]}/ewb', {'distanceKm': 120, 'vehicleNo': 'GJ06AB1234'})
+        extra = f' (IRN {irn["irn"][:12]}…, EWB {ewb["ewbNo"]})'
+    except SystemExit as e:
+        extra = f' (IRN not generated: {str(e)[:120]})'
+    icr = submit('ICR', convert('TI', ti2, 'ICR', {'installedOn': TODAY, 'commissionedOn': TODAY, 'engineer': 'Service team'}))
+    print(f'  {so2["docNo"]} → {jc["docNo"]} → {fat["docNo"]} → {tc["docNo"]} → {pl["docNo"]} → {dc["docNo"]} → {ti2["docNo"]}{extra} → {icr["docNo"]}')
+except SystemExit as e:
+    print('  stopped:', e)
 print('Done.')

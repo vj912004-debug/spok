@@ -26,7 +26,7 @@ export const CONVERSIONS: Record<string, Conversion[]> = {
   GRN: [C('IQC', 'Incoming QC'), C('PB', 'Pass purchase bill')],
   PB: [C('PDN', 'Raise debit note'), C('PAY', 'Pay vendor')],
   JC: [C('MIS', 'Issue material'), C('RWK', 'Rework note'), C('FAT', 'FAT report')],
-  FAT: [C('TC', 'Generate test certificate')],
+  FAT: [C('TC', 'Generate test certificate'), C('RWK', 'Rework note (failed FAT)')],
   TC: [C('PL', 'Create packing list')],
   PL: [C('DC', 'Create delivery challan')],
   DC: [C('TI', 'Create tax invoice')],
@@ -62,6 +62,12 @@ export const SIDE_LANES: Record<string, string[]> = {
   AMC: ['TI'],
 };
 export const MAIN_LANE = 'MAIN';
+/**
+ * Targets that work on amounts, not quantities: a credit or debit note copies the invoice lines
+ * for reference but never uses up their quantity (several price-difference notes are normal).
+ */
+export const UNMETERED: Record<string, string[]> = { TI: ['CN', 'DN'] };
+export const isMetered = (from: string, to: string) => !UNMETERED[from]?.includes(to);
 export const laneOf = (from: string, to: string): string => (SIDE_LANES[from]?.includes(to) ? to : MAIN_LANE);
 /** Lanes a source has: MAIN (if any target is in it) plus each side lane. */
 export const lanesFor = (from: string): string[] => [...new Set(conversionsFor(from).map((c) => laneOf(from, c.to)))];
@@ -78,7 +84,7 @@ export function lineBalances(
   childLines: { sourceLineId: string | null; qty: Decimal.Value; docStatus: string; docType?: string }[],
   lane?: { from: string; lane: string },
 ): LineBalance[] {
-  const inLane = (c: { docType?: string }) => !lane || !c.docType || laneOf(lane.from, c.docType) === lane.lane;
+  const inLane = (c: { docType?: string }) => !lane || !c.docType || (laneOf(lane.from, c.docType) === lane.lane && isMetered(lane.from, c.docType));
   return sourceLines.map((l) => {
     const converted = childLines
       .filter((c) => c.sourceLineId === l.id && c.docStatus !== 'CANCELLED' && inLane(c))

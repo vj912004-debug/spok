@@ -15,3 +15,4 @@ export * from './master-forms';
 export * from './errors';
 export * from './sales';
 export * from './purchase';
+export * from './billing';

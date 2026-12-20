@@ -520,10 +520,11 @@ async function main() {
 
   const product = await prisma.product.upsert({
     where: { productCode: 'PRD-0001' },
-    update: {},
+    update: { hsnCode: '84212300' },
     create: {
       productCode: 'PRD-0001',
       name: 'Transformer Oil Filtration Machine 6000 LPH',
+      hsnCode: '84212300',
       categoryId: cat.id,
       modelNumber: 'SP-TOF-6000',
       capacity: '6000 LPH',

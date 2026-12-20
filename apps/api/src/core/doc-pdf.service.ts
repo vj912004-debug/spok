@@ -1,7 +1,7 @@
 import { Injectable } from '@nestjs/common';
 import { createRequire } from 'node:module';
 import { join } from 'node:path';
-import { DOC_FORMS, DOC_TYPES, amountInWords, formatDate, formatIndianNumber, GST_STATES } from '@sumesh/domain';
+import { DOC_FORMS, DOC_TYPES, amountInWords, formatDate, formatIndianNumber, GST_STATES, finalPrintAllowed } from '@sumesh/domain';
 import { PrismaService } from '../prisma/prisma.service.js';
 import { AuditService } from '../audit/audit.service.js';
 import type { Ctx } from './company-context.js';
@@ -62,7 +62,8 @@ export class DocPdfService {
       pdf.moveTo(36, pdf.y + 4).lineTo(36 + W, pdf.y + 4).strokeColor(brand).lineWidth(1.2).stroke();
       pdf.moveDown(0.8);
       pdf.font('b').fontSize(12).fillColor(ink).text(TITLES[type] ?? DOC_TYPES[type]!.label.toUpperCase(), { align: 'center' });
-      if (type === 'TI' && c.einvoiceApplicable && !doc.irn && doc.status !== 'CANCELLED') {
+      const provisional = !finalPrintAllowed({ einvoiceApplicable: c.einvoiceApplicable, buyerGstin: doc.partyGstin, docType: type, irn: doc.irn }) && doc.status !== 'CANCELLED';
+      if (provisional) {
         pdf.font('m').fontSize(8).fillColor('#d4523f').text('IRN NOT YET GENERATED — NOT VALID AS A FINAL TAX INVOICE', { align: 'center' });
       }
       pdf.moveDown(0.5);
@@ -180,11 +181,12 @@ export class DocPdfService {
       pdf.font('m').fontSize(9).fillColor(ink).text(`For ${c.legalName}`, 36 + W - 220, sy, { width: 220, align: 'right' });
       pdf.font('r').fontSize(8).fillColor(muted).text('Authorised signatory', 36 + W - 220, sy + 40, { width: 220, align: 'right' });
       if (c.letterheadFooter) pdf.font('r').fontSize(7).fillColor(muted).text(c.letterheadFooter, 36, sy + 56, { width: W, align: 'center' });
-      if (doc.status === 'DRAFT' || doc.status === 'CANCELLED') {
+      const mark = doc.status === 'DRAFT' || doc.status === 'CANCELLED' ? doc.status : provisional ? 'IRN PENDING' : null;
+      if (mark) {
         const range = pdf.bufferedPageRange();
         for (let i = range.start; i < range.start + range.count; i++) {
           pdf.switchToPage(i);
-          pdf.save().rotate(-35, { origin: [300, 420] }).font('b').fontSize(80).fillColor(doc.status === 'DRAFT' ? '#b9c2ce' : '#f0745f').opacity(0.25).text(doc.status, 80, 380).restore();
+          pdf.save().rotate(-35, { origin: [300, 420] }).font('b').fontSize(mark.length > 9 ? 56 : 80).fillColor(doc.status === 'CANCELLED' ? '#f0745f' : '#b9c2ce').opacity(0.25).text(mark, 60, 380).restore();
         }
       }
       pdf.end();

@@ -16,6 +16,11 @@ export const SETTING_DEFAULTS = {
   'oil.bdvMinKv': '60',
   'oil.ppmMax': '15',
   'service.posRule': 'SITE',
+  /** FAT limits besides oil BDV / PPM */
+  'fat.vacuumMaxMbar': '1',
+  'fat.flowMinPct': '90',
+  /** goods value above which an e-way bill is needed */
+  'ewb.threshold': '50000',
 } as const;
 export type SettingKey = keyof typeof SETTING_DEFAULTS;
 

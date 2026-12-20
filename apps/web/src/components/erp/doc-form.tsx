@@ -17,6 +17,7 @@ import { Modal } from './modal';
 import { toast } from './toast';
 import { SalesExtras } from './sales-extras';
 import { PurchaseExtras } from './purchase-extras';
+import { BillingExtras } from './billing-extras';
 
 export type Line = {
   key: string; id?: string; itemId: string | null; itemLabel?: string | null; description: string; hsn: string; uom: string;
@@ -255,7 +256,7 @@ export function DocForm({ type, id }: { type: string; id: string | null }) {
                 {totals.isInterState ? <TotalRow label="IGST" v={totals.igstTotal} /> : <><TotalRow label="CGST" v={totals.cgstTotal} /><TotalRow label="SGST" v={totals.sgstTotal} /></>}
                 {totals.roundOff !== '0.00' && totals.roundOff !== '0' ? <TotalRow label="Round off" v={totals.roundOff} /> : null}
                 <TotalRow label="Total" v={totals.grandTotal} bold />
-                {doc && doc.adjustedTotal !== '0' && doc.adjustedTotal !== '0.00' ? <><TotalRow label="Less advance adjusted" v={`-${doc.adjustedTotal}`} /><TotalRow label="Balance payable" v={doc.balanceDue} bold /></> : null}
+                {doc && doc.adjustedTotal !== '0' && doc.adjustedTotal !== '0.00' ? <><TotalRow label={['RCPT', 'PAY', 'CN'].includes(doc.docType) ? 'Allocated' : 'Less received / adjusted'} v={doc.adjustedTotal} minus /><TotalRow label={['RCPT', 'PAY', 'CN'].includes(doc.docType) ? 'Not yet allocated' : 'Balance payable'} v={doc.balanceDue} bold /></> : null}
               </tbody>
             </table>
           </div>
@@ -263,6 +264,7 @@ export function DocForm({ type, id }: { type: string; id: string | null }) {
 
         {doc ? <SalesExtras doc={doc} reload={load} /> : null}
         {doc ? <PurchaseExtras doc={doc} reload={load} /> : null}
+        {doc ? <BillingExtras doc={doc} reload={load} /> : null}
 
         {doc ? (
           <div className="grid gap-3 lg:grid-cols-2">
@@ -293,8 +295,8 @@ export function DocForm({ type, id }: { type: string; id: string | null }) {
   );
 }
 
-function TotalRow({ label, v, bold }: { label: string; v: string; bold?: boolean }) {
-  return <tr className={bold ? 'border-t border-[var(--border)] font-semibold' : ''}><td className="py-0.5 text-[var(--ink-muted)]">{label}</td><td className="py-0.5 text-right">{inr(v)}</td></tr>;
+function TotalRow({ label, v, bold, minus }: { label: string; v: string; bold?: boolean; minus?: boolean }) {
+  return <tr className={bold ? 'border-t border-[var(--border)] font-semibold' : ''}><td className="py-0.5 text-[var(--ink-muted)]">{label}</td><td className="py-0.5 text-right">{minus ? '− ' : ''}{inr(v)}</td></tr>;
 }
 
 function ChainStrip({ nodes }: { nodes: Loaded['chain']['nodes'] }) {

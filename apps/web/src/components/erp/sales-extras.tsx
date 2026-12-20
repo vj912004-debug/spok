@@ -23,7 +23,7 @@ export function SalesExtras({ doc, reload }: { doc: Loaded; reload: () => Promis
   const data = (doc.fields ?? {}) as Record<string, unknown>;
   const showCredit = t === 'SO' && doc.customerId && ['DRAFT', 'SUBMITTED'].includes(doc.status);
   const showCrm = LOSABLE.has(t) && doc.status !== 'CANCELLED';
-  const showAlloc = ['RCPT', 'TI', 'PAY', 'PB', 'PDN'].includes(t) && ['APPROVED', 'CLOSED'].includes(doc.status);
+  const showAlloc = ['RCPT', 'TI', 'CN', 'DN', 'PAY', 'PB', 'PDN'].includes(t) && ['APPROVED', 'CLOSED'].includes(doc.status);
   if (!showCredit && !showCrm && !showAlloc) return null;
   return (
     <div className="space-y-3">
@@ -146,7 +146,7 @@ function FollowModal({ doc, onClose, onDone }: { doc: Loaded; onClose: () => voi
   );
 }
 
-const KIND_LABEL: Record<string, string> = { ADVANCE: 'Advance against', ADJUST: 'Advance adjusted', SETTLE: 'Settled', DEBIT_NOTE: 'Debit note' };
+const KIND_LABEL: Record<string, string> = { CREDIT_NOTE: 'Credit note', ADVANCE: 'Advance against', ADJUST: 'Advance adjusted', SETTLE: 'Settled', DEBIT_NOTE: 'Debit note' };
 const PAYER = new Set(['RCPT', 'PAY']);
 
 function AllocPanel({ doc, reload }: { doc: Loaded; reload: () => Promise<void> | void }) {

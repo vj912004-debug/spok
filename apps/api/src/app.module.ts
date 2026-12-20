@@ -8,6 +8,7 @@ import { CoreModule } from './core/core.module.js';
 import { MastersModule } from './masters/masters.module.js';
 import { SalesModule } from './modules/sales/sales.module.js';
 import { PurchaseModule } from './modules/purchase/purchase.module.js';
+import { BillingModule } from './modules/billing/billing.module.js';
 
 @Module({
   imports: [
@@ -19,6 +20,7 @@ import { PurchaseModule } from './modules/purchase/purchase.module.js';
     MastersModule,
     SalesModule,
     PurchaseModule,
+    BillingModule,
     AiModule,
   ],
 })
