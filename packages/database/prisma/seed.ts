@@ -1143,4 +1143,56 @@ async function seedV2(adminIdP: Promise<string>) {
   // keep the legacy code series ahead of the register
   const max = await prisma.machine.count();
   await prisma.numberSeries.upsert({ where: { documentType: 'EQUIPMENT' }, update: {}, create: { documentType: 'EQUIPMENT', prefix: 'EQP', yearPrefix: false, nextNumber: max + 1, padLength: 4 } });
+
+  await seedPhase3(fg?.id ?? null);
+}
+
+/** Phase 3 demo: bought-out components with reorder levels, a BOM for the 6000 LPH machine and opening stock. */
+async function seedPhase3(machineProductId: string | null) {
+  const comps = [
+    { productCode: 'RM-VP300', name: 'Vacuum pump 300 m³/h (rotary + booster)', productType: 'RAW', uom: 'NOS', hsnCode: '84141000', purchaseCost: 118000, reorderLevel: 1, reorderQty: 2, leadTimeDays: 21 },
+    { productCode: 'RM-HTR6', name: 'Immersion heater 6 kW', productType: 'RAW', uom: 'NOS', hsnCode: '85161000', purchaseCost: 7800, reorderLevel: 12, reorderQty: 24, leadTimeDays: 10 },
+    { productCode: 'RM-FH10', name: 'Filter housing 10 micron (SS304)', productType: 'RAW', uom: 'NOS', hsnCode: '84219900', purchaseCost: 17500, reorderLevel: 4, reorderQty: 8, leadTimeDays: 14 },
+    { productCode: 'RM-MSF6K', name: 'MS skid frame 6000 LPH (fabricated)', productType: 'SEMI', uom: 'SET', hsnCode: '73089090', purchaseCost: 82000, reorderLevel: 0, reorderQty: 0, leadTimeDays: 15 },
+    { productCode: 'RM-PNL6K', name: 'Control panel with PLC, 6000 LPH', productType: 'SEMI', uom: 'NOS', hsnCode: '85371000', purchaseCost: 145000, reorderLevel: 0, reorderQty: 0, leadTimeDays: 25 },
+    { productCode: 'RM-SSP25', name: 'SS304 pipe 25 NB (metre)', productType: 'RAW', uom: 'MTR', hsnCode: '73064000', purchaseCost: 640, reorderLevel: 40, reorderQty: 100, leadTimeDays: 7 },
+  ];
+  const ids: Record<string, string> = {};
+  for (const c of comps) {
+    const p = await prisma.product.upsert({ where: { productCode: c.productCode }, update: {}, create: { ...c, gstRate: 18, procurementMethod: 'BUY', sellingPrice: 0 } });
+    ids[c.productCode] = p.id;
+  }
+  if (machineProductId && !(await prisma.bom.findUnique({ where: { bomNo: 'BOM-6K-V2' } }))) {
+    await prisma.bom.create({ data: {
+      bomNo: 'BOM-6K-V2', productId: machineProductId, revision: 2, status: 'APPROVED', approvedAt: new Date(), wastagePct: 0,
+      notes: 'v2 BOM with item-linked components (used by Order BOM / MRP)',
+      components: { create: [
+        { componentProductId: ids['RM-MSF6K'], description: 'MS skid frame 6000 LPH', quantity: 1, unit: 'SET' },
+        { componentProductId: ids['RM-VP300'], description: 'Vacuum pump 300 m³/h', quantity: 1, unit: 'NOS' },
+        { componentProductId: ids['RM-HTR6'], description: 'Immersion heater 6 kW', quantity: 12, unit: 'NOS' },
+        { componentProductId: ids['RM-FH10'], description: 'Filter housing 10 micron', quantity: 2, unit: 'NOS' },
+        { componentProductId: ids['RM-PNL6K'], description: 'Control panel with PLC', quantity: 1, unit: 'NOS' },
+        { componentProductId: ids['RM-SSP25'], description: 'SS304 pipe 25 NB', quantity: 36, unit: 'MTR', wastagePct: 5 },
+      ] },
+    } });
+    // the old BOM-0001 has free-text components only; supersede it so v2 explodes the item-linked one
+    await prisma.bom.updateMany({ where: { bomNo: 'BOM-0001' }, data: { status: 'SUPERSEDED' } });
+  }
+  // opening stock in the raw-material store (Pvt Ltd)
+  const raw = await prisma.warehouse.findFirst({ where: { code: 'WH-RAW' } });
+  if (!raw) return;
+  const opening: [string, number][] = [['RM-HTR6', 8], ['RM-FH10', 6], ['RM-SSP25', 60], ['RM-VP300', 0]];
+  for (const [code, qty] of opening) {
+    if (!qty) continue;
+    const itemId = ids[code]!;
+    const exists = await prisma.stockMove.findFirst({ where: { companyId: 'co_sp_pvt', itemId, docType: 'OPENING' } });
+    if (exists) continue;
+    const rate = comps.find((c) => c.productCode === code)!.purchaseCost;
+    await prisma.stockMove.create({ data: { companyId: 'co_sp_pvt', itemId, warehouseId: raw.id, moveDate: new Date('2026-04-01'), docType: 'OPENING', docNo: 'Opening stock', qtyIn: qty, qtyOut: 0, rate, value: qty * rate, balanceQty: qty } });
+    await prisma.stockBalance.upsert({
+      where: { companyId_itemId_warehouseId: { companyId: 'co_sp_pvt', itemId, warehouseId: raw.id } },
+      update: { qty: { increment: qty }, value: { increment: qty * rate } },
+      create: { companyId: 'co_sp_pvt', itemId, warehouseId: raw.id, qty, value: qty * rate },
+    });
+  }
 }

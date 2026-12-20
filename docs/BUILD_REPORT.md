@@ -198,3 +198,100 @@ Automated checks:
 - Ledger postings for receipts arrive with Finance (Phase 7). Today receipts and allocations update document balances only.
 - The IndiaMART pull uses their published v2 CRM listing API. It could not be tried from this sandbox (no outbound access), so test it with your key.
 - Auto-settling a plain receipt oldest first is the default. Use Allocate to re-point money that was left on account. Settled allocations cannot yet be moved without cancelling the receipt.
+
+---
+
+## Phase 3 — Engineering, MRP, Purchase, Stores, Bill passing
+
+### What was built
+
+**Rules (pure, unit-tested in `packages/domain/src/purchase.ts`)**
+
+- **BOM explosion:** qty × machines × (1 + wastage %). A component's own wastage overrides the BOM's. The same item listed twice is merged.
+- **MRP:** net requirement = required − free stock (on hand − reserved, excluding rejection / scrap / job-work stores) − open PO qty − open indent qty.
+- **Reorder:** items at or below their reorder level (counting what is on order) get a suggested qty: the largest of the reorder qty, the qty up to max stock, or the shortfall.
+- **Vendor choice:** quotes are ranked by landed rate (rate + freight). Within 1% of the best price, the shorter lead time wins, then the better rating.
+- **GRN:** accepted + rejected must equal the qty received. If *accepted* is left blank, everything not rejected counts as accepted.
+- **3-way match (PO ↔ GRN ↔ bill):**
+  - A bill line fails if the qty billed so far is more than the qty accepted at GRN (+ qty tolerance %), or its rate is above the PO rate (+ rate tolerance %).
+  - Excesses that together stay under the amount tolerance (₹) are accepted.
+  - Lines not linked to a PO and GRN never pass.
+  - Tolerances are in Settings → Business rules (`match.*`).
+- **ITC-04:** goods with a job worker for over 1 year (3 years for capital goods) count as deemed supply. The report gives quarter (Q1–Q4) and half-year (H1/H2) periods.
+- **Duplicate vendor bill:** a vendor's bill numbers are compared ignoring case, spaces, `/`, `-`, `_` and `.`.
+
+**Engine hooks** (`apps/api/src/modules/purchase`)
+
+| Doc | Rule |
+|---|---|
+| SO → **Order BOM** | Components come from the approved BOM master of each SO item, × qty. With no BOM, engineering enters them. |
+| Order BOM → **Indent** | Only the MRP shortages are indented (kind MRP). If nothing is short, the indent is refused. |
+| Indent / RFQ → **PO** | The vendor must be chosen. From an RFQ, rates come from that vendor's quote and only the lines they quoted are taken. Otherwise a blank rate takes the last PO rate to that vendor. A PO cannot be submitted with a zero rate. |
+| **GRN** | Accepted / rejected split is checked. Accepted qty goes into the receiving store at the PO rate. Rejected qty goes into the *Rejection* store. A gate entry is a side lane, so it does not use up the PO qty. |
+| **Incoming QC** | Rejections need a reason, and rejected qty moves from the receiving store to the rejection store. |
+| **Purchase bill** | Duplicate vendor bill nos. are refused. On submit, the 3-way match runs; a mismatch sends the bill to Accounts Manager / Director with the reasons. The match result is saved on the bill. |
+| **Debit note** (from a bill) | Reduces the bill balance. |
+| **Payment** | Made from a bill, it settles that bill. A plain payment settles the vendor's bills oldest first. The rest stays on account and can be allocated later. Cancelling reverses it. |
+| **Job-work challan** | OUT takes stock out of the store. A new conversion, JWC OUT → *Receive back* (IN), brings it back and keeps the link that ITC-04 uses. An IN challan must come from an OUT challan. |
+
+**Engine:** converting from an untaxed document (indent, RFQ, BOM, challan) to a taxed one now takes the GST rate from the item master. Before this fix, those lines came through at 0%.
+
+**API**
+- `GET  engineering/boms/:productId/explode?qty=`
+- `GET  mrp/order-boms/:id/shortages`
+- `GET  mrp/reorder`
+- `POST mrp/reorder/indent`
+- `GET  purchase/items/:itemId/vendors`: past vendors, best first, with last rate, average rate and average lead time.
+- `PUT  purchase/rfqs/:id/quotes`
+- `GET  purchase/rfqs/:id/comparison`
+- `GET  bills/purchase-bills/:id/match`
+- `GET  bills/vendors/:id/open-bills`
+- `POST bills/payments/:id/allocate`
+- `GET  stores/stock?warehouseId=&q=&below=`
+- `GET  stores/stock/ledger?itemId=&warehouseId=`
+- `GET  stores/job-work/itc04?fy=2026-27&period=Q3`
+
+**Web**
+- **Stores → Stock balance & reorder:** balance by item × store with free qty, average rate and value. A ledger opens per line. The *Reorder* tab has editable qtys and **Raise indent**.
+- **Stores → ITC-04 (job work).**
+- Document panels:
+  - Order BOM: MRP table, *Load from BOM master* (draft) and *Raise indent for shortages*.
+  - RFQ: *Enter quotes* (vendors × lines), comparison with the recommended vendor and **Create PO** per vendor.
+  - Purchase bill: 3-way match result.
+  - Indent and draft PO: *Past vendors (best first)* per item.
+  - Payment and bill: allocations, with **Allocate** on payments.
+- The Convert dialog asks for the vendor when going from an indent or RFQ to a PO.
+
+**Seed:**
+- Six bought-out components with HSN, purchase cost, reorder levels and lead times.
+- BOM `BOM-6K-V2` for the 6000 LPH machine with item-linked components. The old free-text `BOM-0001` is marked superseded.
+- Opening stock in the raw-material store.
+
+`scripts/demo-v2.py` adds a purchase chain: order BOM → indent → PO → GRN → bill → payment.
+
+### How to test
+
+```bash
+npm run db:seed && npm run build
+python3 scripts/smoke-v2.py && python3 scripts/demo-v2.py
+```
+
+1. Open an approved SO for the 6000 LPH machine and press **F9** → *Create order BOM*. Six components load from the BOM master. Submit it. The MRP panel shows heaters 4 short (12 needed, 8 in stock), plus the vacuum pump, frame and panel.
+2. Press **Raise indent for shortages** and submit. Back on the BOM, everything is now covered (the open indent counts).
+3. From the indent, press **F9** → *Send RFQ* and submit. **Enter quotes** for two vendors. The cheaper one gets the trophy. Press **Create PO**.
+4. From the PO, make a *Gate entry*, then **F9** → *GRN*. On the heater line, enter accepted 3 and rejected 1, then submit. Stores → Stock shows 3 more heaters in the raw store and 1 in the rejection store. Open **Ledger**.
+5. From the GRN, press **F9** → *Purchase bill*. Raise the heater rate by 10% and submit. The 3-way match panel lists *billed 4, only 3 accepted* and *10% above PO rate*, and the bill waits in **My approvals**. Try booking the same vendor bill no. again: it is refused.
+6. From the bill, make a *Debit note* (the balance drops), then a *Payment* (the bill becomes PAID).
+7. Create a Job-work challan (OUT, 10 m pipe), then **F9** → *Receive back* 6 m. **ITC-04** shows 4 m pending.
+
+Automated checks:
+- Domain: 72 tests, 13 new: 3-way match ×6, BOM, MRP, reorder, vendor ranking, GRN split, ITC-04, bill nos.
+- `smoke-v2.py`: 23 new Phase 3 checks. The test resets the demo components to a known stock first, so re-runs give the same results.
+
+### Known gaps
+
+- Items flagged *QC required* go straight into the receiving store at GRN. There is no quarantine store until IQC. Use IQC rejections to move failed material out.
+- Rate and qty variance on a bill are flagged and sent for approval. The debit note for the difference is still raised by hand (F9 → Debit note).
+- Payments do not post to the ledger yet (Phase 7). TDS on bills is recorded but not computed.
+- ITC-04 is a working report on screen. The JSON for the GST portal comes with Statutory (Phase 7).
+- The vendor rating used in quote ranking has no entry screen yet. Ranking works on price and lead time.

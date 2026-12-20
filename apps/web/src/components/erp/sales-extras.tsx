@@ -23,7 +23,7 @@ export function SalesExtras({ doc, reload }: { doc: Loaded; reload: () => Promis
   const data = (doc.fields ?? {}) as Record<string, unknown>;
   const showCredit = t === 'SO' && doc.customerId && ['DRAFT', 'SUBMITTED'].includes(doc.status);
   const showCrm = LOSABLE.has(t) && doc.status !== 'CANCELLED';
-  const showAlloc = (t === 'RCPT' || t === 'TI') && ['APPROVED', 'CLOSED'].includes(doc.status);
+  const showAlloc = ['RCPT', 'TI', 'PAY', 'PB', 'PDN'].includes(t) && ['APPROVED', 'CLOSED'].includes(doc.status);
   if (!showCredit && !showCrm && !showAlloc) return null;
   return (
     <div className="space-y-3">
@@ -146,7 +146,8 @@ function FollowModal({ doc, onClose, onDone }: { doc: Loaded; onClose: () => voi
   );
 }
 
-const KIND_LABEL: Record<string, string> = { ADVANCE: 'Advance against', ADJUST: 'Advance adjusted', SETTLE: 'Settled' };
+const KIND_LABEL: Record<string, string> = { ADVANCE: 'Advance against', ADJUST: 'Advance adjusted', SETTLE: 'Settled', DEBIT_NOTE: 'Debit note' };
+const PAYER = new Set(['RCPT', 'PAY']);
 
 function AllocPanel({ doc, reload }: { doc: Loaded; reload: () => Promise<void> | void }) {
   const { can } = useCompany();
@@ -155,9 +156,10 @@ function AllocPanel({ doc, reload }: { doc: Loaded; reload: () => Promise<void> 
   const load = useCallback(() => { api<Alloc[]>(`/sales/docs/${doc.id}/allocations`).then(setRows).catch(() => setRows([])); }, [doc.id]);
   useEffect(load, [load, doc.balanceDue]);
   const isDeposit = doc.fields?.isDeposit === true;
-  const canAllocate = doc.docType === 'RCPT' && !isDeposit && Number(doc.balanceDue) > 0 && can('finance:edit');
+  const canAllocate = PAYER.has(doc.docType) && !isDeposit && Number(doc.balanceDue) > 0 && can('finance:edit');
+  const title = doc.docType === 'RCPT' ? 'Set against invoices' : doc.docType === 'PAY' ? 'Set against bills' : doc.docType === 'PB' ? 'Payments and debit notes' : doc.docType === 'PDN' ? 'Set against bill' : 'Receipts and advances';
   return (
-    <Panel title={doc.docType === 'RCPT' ? 'Set against invoices' : 'Receipts and advances'} actions={canAllocate ? <Btn size="xs" kind="primary" onClick={() => setOpen(true)}><Wallet className="h-3 w-3" />Allocate {inr(doc.balanceDue)}</Btn> : null}>
+    <Panel title={title} actions={canAllocate ? <Btn size="xs" kind="primary" onClick={() => setOpen(true)}><Wallet className="h-3 w-3" />Allocate {inr(doc.balanceDue)}</Btn> : null}>
       {rows.length ? (
         <table className="w-full text-xs">
           <tbody>
@@ -173,8 +175,8 @@ function AllocPanel({ doc, reload }: { doc: Loaded; reload: () => Promise<void> 
             })}
           </tbody>
         </table>
-      ) : <p className="text-xs text-[var(--ink-muted)]">{doc.docType === 'RCPT' ? (isDeposit ? 'Security deposit — held as a liability.' : 'Not set against any invoice yet (on account).') : 'No receipts against this invoice yet.'}</p>}
-      {doc.docType === 'RCPT' && !isDeposit ? <p className="mt-2 text-xs text-[var(--ink-muted)]">Unallocated: {inr(doc.balanceDue)}</p> : null}
+      ) : <p className="text-xs text-[var(--ink-muted)]">{PAYER.has(doc.docType) ? (isDeposit ? 'Security deposit — held as a liability.' : 'Not set against anything yet (on account).') : 'Nothing set against this yet.'}</p>}
+      {PAYER.has(doc.docType) && !isDeposit ? <p className="mt-2 text-xs text-[var(--ink-muted)]">Unallocated: {inr(doc.balanceDue)}</p> : null}
       {open ? <AllocateModal doc={doc} onClose={() => setOpen(false)} onDone={async () => { load(); await reload(); }} /> : null}
     </Panel>
   );
@@ -187,7 +189,8 @@ function AllocateModal({ doc, onClose, onDone }: { doc: Loaded; onClose: () => v
   const [amt, setAmt] = useState<Record<string, string>>({});
   const [error, setError] = useState('');
   useEffect(() => {
-    api<OpenInv[]>(`/sales/customers/${doc.customerId}/open-invoices`).then((r) => {
+    const url = doc.docType === 'PAY' ? `/bills/vendors/${doc.vendorId}/open-bills` : `/sales/customers/${doc.customerId}/open-invoices`;
+    api<OpenInv[]>(url).then((r) => {
       setInv(r);
       // fill oldest first
       let left = Number(doc.balanceDue);
@@ -195,11 +198,11 @@ function AllocateModal({ doc, onClose, onDone }: { doc: Loaded; onClose: () => v
       for (const i of r) { if (left <= 0) break; const take = Math.min(left, Number(i.balanceDue)); pre[i.id] = take.toFixed(2); left = Math.round((left - take) * 100) / 100; }
       setAmt(pre);
     }).catch((e) => setError((e as Error).message));
-  }, [doc.customerId, doc.balanceDue]);
+  }, [doc.customerId, doc.vendorId, doc.docType, doc.balanceDue]);
   const go = async () => {
     try {
       const allocations = Object.entries(amt).filter(([, v]) => Number(v) > 0).map(([invoiceId, amount]) => ({ invoiceId, amount: Number(amount).toFixed(2) }));
-      await api(`/sales/receipts/${doc.id}/allocate`, { method: 'POST', body: JSON.stringify({ allocations }) });
+      await api(doc.docType === 'PAY' ? `/bills/payments/${doc.id}/allocate` : `/sales/receipts/${doc.id}/allocate`, { method: 'POST', body: JSON.stringify({ allocations }) });
       toast.ok('Receipt allocated');
       onClose();
       await onDone();
@@ -220,7 +223,7 @@ function AllocateModal({ doc, onClose, onDone }: { doc: Loaded; onClose: () => v
             ))}
           </tbody>
         </table>
-      ) : <p className="text-sm text-[var(--ink-muted)]">This customer has no open invoices in this company.</p>}
+      ) : <p className="text-sm text-[var(--ink-muted)]">No open {doc.docType === 'PAY' ? 'bills for this vendor' : 'invoices for this customer'} in this company.</p>}
       <ErrorNote>{error}</ErrorNote>
     </Modal>
   );

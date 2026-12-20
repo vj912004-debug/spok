@@ -16,6 +16,7 @@ import { Attachments } from './attachments';
 import { Modal } from './modal';
 import { toast } from './toast';
 import { SalesExtras } from './sales-extras';
+import { PurchaseExtras } from './purchase-extras';
 
 export type Line = {
   key: string; id?: string; itemId: string | null; itemLabel?: string | null; description: string; hsn: string; uom: string;
@@ -261,6 +262,7 @@ export function DocForm({ type, id }: { type: string; id: string | null }) {
         ) : null}
 
         {doc ? <SalesExtras doc={doc} reload={load} /> : null}
+        {doc ? <PurchaseExtras doc={doc} reload={load} /> : null}
 
         {doc ? (
           <div className="grid gap-3 lg:grid-cols-2">
@@ -440,6 +442,7 @@ function ConvertModal({ doc, onClose }: { doc: Loaded; onClose: () => void }) {
   const balances = laneBal(target);
   const [qty, setQty] = useState<Record<string, string>>(() => Object.fromEntries(laneBal(doc.conversions[0]!.to).map((b) => [b.lineId, b.remaining])));
   const needsCustomer = doc.docType === 'LEAD' && !doc.customerId && DOC_FORMS[target]?.party === 'customer';
+  const needsVendor = DOC_FORMS[target]?.party === 'vendor' && !doc.vendorId;
   const [fields, setFields] = useState<Record<string, unknown>>({});
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
@@ -474,6 +477,11 @@ function ConvertModal({ doc, onClose }: { doc: Loaded; onClose: () => void }) {
         {needsCustomer ? (
           <Field label="Customer for this lead" required help="The lead has no customer yet. Pick one, or use “Create customer” on the lead.">
             <Picker kind="customer" value={(fields.customerId as string) ?? null} onChange={(v) => setFields({ ...fields, customerId: v })} />
+          </Field>
+        ) : null}
+        {needsVendor ? (
+          <Field label="Vendor" required help={doc.docType === 'RFQ' ? 'Rates are taken from this vendor’s quote on the RFQ.' : 'Rates are taken from the last PO to this vendor when the line has none.'}>
+            <Picker kind="vendor" value={(fields.vendorId as string) ?? null} onChange={(v) => setFields({ ...fields, vendorId: v })} />
           </Field>
         ) : null}
         {tForm.lines && balances.length ? (

@@ -628,6 +628,11 @@ export class DocEngineService {
           return { ...this.copyLine(l), qty: String(a.qty), sourceLineId: l.id, data: l.data as Record<string, unknown> | null, ...(tForm.tax ? {} : { taxRatePct: 0 }) };
         });
       }
+      // untaxed source (indent, RFQ, BOM, challan…) → taxed target: GST rate from the item master
+      if (tForm.tax && !DOC_FORMS[type]!.tax && input.lines?.length) {
+        const items = await tx.product.findMany({ where: { id: { in: input.lines.map((l) => l.itemId).filter((x): x is string => !!x) } }, select: { id: true, gstRate: true } });
+        for (const l of input.lines) { const it = items.find((i) => i.id === l.itemId); if (it) l.taxRatePct = it.gstRate.toString(); }
+      }
       for (const h of this.hooksFor(target)) await h.mapConvert?.(tx, ctx, src, target, input);
       for (const h of this.hooksFor(type)) await h.mapConvert?.(tx, ctx, src, target, input);
       const created = await this.create(ctx, target, input, { tx, parent: src, skipPermission: true });

@@ -2,7 +2,7 @@
 """End-to-end smoke test of the v2 API (masters + document engine).
 Usage: python3 scripts/smoke-v2.py [http://127.0.0.1:4000/api]
 Creates test records with a unique suffix; safe to run repeatedly on a dev DB."""
-import json, sys, time, uuid, urllib.request, urllib.error
+import json, sys, time, uuid, urllib.parse, urllib.request, urllib.error
 
 BASE = sys.argv[1] if len(sys.argv) > 1 else 'http://127.0.0.1:4000/api'
 SUF = str(int(time.time()))[-6:]
@@ -52,7 +52,7 @@ COMPANY = ctx['company']['id']
 check('two companies visible', len(ctx['companies']) >= 2, ctx.get('companies'))
 
 print('masters')
-s, cust = call('POST', '/masters/customers', {'companyName': f'Smoke Power Ltd {SUF}', 'category': 'END_USER', 'billingAddress': 'Plot 1, GIDC', 'billingCity': 'Surat', 'billingState': 'Gujarat', 'billingPincode': '395003', 'phone': f'98250{SUF[:5]}', 'creditLimit': '500000'}, expect=201)
+s, cust = call('POST', '/masters/customers', {'companyName': f'Smoke Power Ltd {SUF}', 'category': 'END_USER', 'billingAddress': 'Plot 1, GIDC', 'billingCity': 'Surat', 'billingState': 'Gujarat', 'billingPincode': '395003', 'phone': f'98250{SUF[-5:]}', 'creditLimit': '500000'}, expect=201)
 s, bad = call('POST', '/masters/customers', {'companyName': 'X', 'gstin': '24AAACS1234A1Z0'}, expect=400)
 check('bad GSTIN rejected with field error', 'gstin' in (bad.get('fieldErrors') or {}), bad)
 s, site = call('POST', f"/masters/customers/{cust['id']}/sites", {'name': 'Kosamba substation', 'city': 'Kosamba', 'state': 'Gujarat', 'pincode': '394120', 'isPrimary': True}, expect=201)
@@ -152,7 +152,7 @@ s, q3 = call('POST', '/docs/QTN', {'customerId': cust['id'], 'fields': {'kind': 
 s, _ = call('POST', f"/sales/QTN/{q3['id']}/lost", {'reason': 'OTHER'}, expect=400)
 s, _ = call('POST', f"/sales/QTN/{q3['id']}/lost", {'reason': 'PRICE', 'competitor': 'Acme Filters', 'competitorPrice': '4000'}, expect=201)
 check('quotation marked lost', doc('QTN', q3['id'])['stage'] == 'LOST')
-s, lead = call('POST', '/docs/LEAD', {'fields': {'source': 'CALL', 'contactName': 'Mehul Shah', 'phone': f'97250{SUF[:5]}', 'companyName': f'Shah Transformers {SUF}', 'city': 'Bharuch', 'requirement': '4000 LPH machine on rent'}}, expect=201)
+s, lead = call('POST', '/docs/LEAD', {'fields': {'source': 'CALL', 'contactName': 'Mehul Shah', 'phone': f'97250{SUF[-5:]}', 'companyName': f'Shah Transformers {SUF}', 'city': 'Bharuch', 'requirement': '4000 LPH machine on rent'}}, expect=201)
 s, fu = call('POST', f"/crm/LEAD/{lead['id']}/follow-up", {'note': 'Called, wants a quote next week', 'nextFollowUp': TODAY}, expect=201)
 check('follow-up moves lead to CONTACTED', doc('LEAD', lead['id'])['stage'] == 'CONTACTED')
 s, due = call('GET', '/crm/follow-ups', expect=200)
@@ -168,8 +168,8 @@ s, enq = call('POST', f"/docs/LEAD/{lead['id']}/convert", {'target': 'ENQ', 'fie
 check('lead converted after creating the customer', enq and enq.get('customerId') == nc.get('customerId'), (enq, nc))
 check('lead stage ENQUIRY', doc('LEAD', lead['id'])['stage'] == 'ENQUIRY')
 csv = ('UNIQUE_QUERY_ID,SENDER_NAME,SENDER_COMPANY,SENDER_MOBILE,SENDER_EMAIL,SENDER_CITY,QUERY_PRODUCT_NAME,QUERY_MESSAGE\n'
-       f'IM{SUF}1,Anil Desai,"Desai Electricals, Anand",+91-98790{SUF[:5]},anil{SUF}@example.com,Anand,Transformer Oil Filtration Machine,"Need 2000 LPH, quote ""urgent"""\n'
-       f'IM{SUF}2,Duplicate Anil,,98790{SUF[:5]},,Anand,Oil filter,\n'
+       f'IM{SUF}1,Anil Desai,"Desai Electricals, Anand",+91-98790{SUF[-5:]},anil{SUF}@example.com,Anand,Transformer Oil Filtration Machine,"Need 2000 LPH, quote ""urgent"""\n'
+       f'IM{SUF}2,Duplicate Anil,,98790{SUF[-5:]},,Anand,Oil filter,\n'
        f'IM{SUF}3,No Contact,,,,Surat,Oil filter,\n').encode()
 s, dry = upload('/crm/leads/import', 'indiamart.csv', csv)
 check('import dry run: 1 new, 2 skipped', s == 201 and dry.get('willCreate') == 1 and len(dry.get('skipped', [])) == 2, dry)
@@ -177,6 +177,115 @@ s, real = upload('/crm/leads/import?dryRun=false', 'indiamart.csv', csv)
 check('import creates the lead', s == 201 and real.get('created') == 1, real)
 s, again = upload('/crm/leads/import?dryRun=false', 'indiamart.csv', csv)
 check('re-import skips it', s == 201 and again.get('created') == 0, again)
+
+
+print('phase 3: order BOM → MRP → indent → RFQ → PO → GRN → bill (3-way match) → debit note → payment')
+def lk(kind, q): return call('GET', f'/lookup/{kind}?q={urllib.parse.quote(q)}', expect=200)[1]
+fgp = lk('product', 'PRD-0001') or lk('product', '6000 LPH')
+raw = [w for w in lk('warehouse', '') if 'Raw' in w['label']][0]
+rejw = [w for w in lk('warehouse', '') if 'Rejection' in w['label']][0]
+# bring the demo components to a known stock (earlier runs change it): issue all, then return a fixed opening
+codes = {'RM-HTR6': 8, 'RM-FH10': 6, 'RM-SSP25': 60, 'RM-VP300': 0, 'RM-MSF6K': 0, 'RM-PNL6K': 0}
+outl, inl = [], []
+for code, target in codes.items():
+    it_ = lk('product', code)[0]
+    s, b = call('GET', f"/stores/stock?q={code}&warehouseId={raw['id']}", expect=200)
+    have = sum(float(r['qty']) for r in b['rows'])
+    if have > 0: outl.append({'itemId': it_['id'], 'description': code, 'qty': f'{have:g}', 'rate': '0'})
+    if target > 0: inl.append({'itemId': it_['id'], 'description': code, 'qty': str(target), 'rate': '1000'})
+if outl:
+    s, mis = call('POST', '/docs/MIS', {'fields': {'warehouseId': raw['id'], 'issuedTo': 'smoke reset'}, 'lines': outl}, expect=201)
+    call('POST', f"/docs/MIS/{mis['id']}/submit", {}, expect=201)
+s, mrn = call('POST', '/docs/MRN', {'fields': {'warehouseId': raw['id']}, 'lines': inl}, expect=201)
+call('POST', f"/docs/MRN/{mrn['id']}/submit", {}, expect=201)
+s, v1 = call('POST', '/masters/vendors', {'companyName': f'Smoke Pumps Pvt Ltd {SUF}', 'state': 'Gujarat'}, expect=201)
+s, v2 = call('POST', '/masters/vendors', {'companyName': f'Smoke Heaters Co {SUF}', 'state': 'Gujarat'}, expect=201)
+s, so3 = call('POST', '/docs/SO', {'customerId': cust2['id'], 'fields': {'deliveryDate': LATER}, 'lines': [{'itemId': fgp[0]['id'], 'description': fgp[0]['label'], 'qty': '1', 'rate': '1850000', 'taxRatePct': '18'}]}, expect=201)
+submit_ok = call('POST', f"/docs/SO/{so3['id']}/submit", {}, expect=201)
+s, ob = call('POST', f"/docs/SO/{so3['id']}/convert", {'target': 'OBOM'}, expect=201)
+check('order BOM filled from the BOM master', len(ob.get('lines', [])) == 6, len(ob.get('lines', [])))
+pipe = next((l for l in ob['lines'] if '25 NB' in l['description']), None)
+check('BOM wastage applied (36 m + 5%)', pipe and float(pipe['qty']) == 37.8, pipe and pipe['qty'])
+call('POST', f"/docs/OBOM/{ob['id']}/submit", {}, expect=201)
+s, sh = call('GET', f"/mrp/order-boms/{ob['id']}/shortages", expect=200)
+shq = {x['code']: x['shortage'] for x in sh}
+check('MRP nets opening stock', shq.get('RM-HTR6') == '4.000' and 'RM-FH10' not in shq and 'RM-SSP25' not in shq and shq.get('RM-VP300') == '1.000', shq)
+s, ind = call('POST', f"/docs/OBOM/{ob['id']}/convert", {'target': 'IND'}, expect=201)
+check('indent raised for shortages only', len(ind['lines']) == len(sh), (len(ind['lines']), len(sh)))
+call('POST', f"/docs/IND/{ind['id']}/submit", {}, expect=201)
+s, sh2 = call('GET', f"/mrp/order-boms/{ob['id']}/shortages", expect=200)
+check('open indent counts as supply', sh2 == [], sh2)
+s, rfq = call('POST', f"/docs/IND/{ind['id']}/convert", {'target': 'RFQ'}, expect=201)
+quotes = []
+for l in rfq['lines']:
+    base = float(l['rate'] or 1000)
+    quotes.append({'vendorId': v1['id'], 'lineId': l['id'], 'rate': f'{base:.2f}', 'leadDays': 14})
+    quotes.append({'vendorId': v2['id'], 'lineId': l['id'], 'rate': f'{base * 1.08:.2f}', 'leadDays': 5})
+s, cmp_ = call('PUT', f"/purchase/rfqs/{rfq['id']}/quotes", {'quotes': quotes}, expect=200)
+check('RFQ comparison recommends the cheaper vendor', cmp_.get('recommended') == v1['id'], cmp_.get('totals'))
+call('POST', f"/docs/RFQ/{rfq['id']}/submit", {}, expect=201)
+s, e = call('POST', f"/docs/RFQ/{rfq['id']}/convert", {'target': 'PO', 'fields': {'dueDate': LATER}}, expect=400)
+check('PO needs a vendor', 'vendor' in str(e).lower(), e)
+s, po = call('POST', f"/docs/RFQ/{rfq['id']}/convert", {'target': 'PO', 'fields': {'vendorId': v1['id'], 'dueDate': LATER, 'warehouseId': raw['id']}}, expect=201)
+htr_po = next(l for l in po['lines'] if 'heater' in l['description'].lower())
+check('PO rates taken from the vendor quote', po['vendorId'] == v1['id'] and float(htr_po['rate']) == 7800.0, (po.get('vendorId'), htr_po['rate']))
+check('PO lines get GST from the item master', float(htr_po['taxRatePct']) == 18 and float(po['taxTotal']) > 0, (htr_po['taxRatePct'], po['taxTotal']))
+r = call('POST', f"/docs/PO/{po['id']}/submit", {}, expect=201)[1]
+if r['status'] == 'SUBMITTED': call('POST', f"/docs/PO/{po['id']}/approve", {}, expect=201)
+s, ge = call('POST', f"/docs/PO/{po['id']}/convert", {'target': 'GE', 'fields': {'refNo': f'DC-{SUF}', 'vehicleNo': 'GJ06AB1234'}}, expect=201)
+s, grn = call('POST', f"/docs/PO/{po['id']}/convert", {'target': 'GRN', 'fields': {'refNo': f'INV-{SUF}', 'warehouseId': raw['id']}}, expect=201)
+check('gate entry did not use up the PO quantity', grn and len(grn.get('lines', [])) == len(po['lines']), grn)
+gl = grn['lines']
+def gline(l, extra=None):
+    d = {'id': l['id'], 'itemId': l['itemId'], 'description': l['description'], 'qty': l['qty'], 'rate': l['rate'], 'taxRatePct': l['taxRatePct'], 'sourceLineId': l['sourceLineId'], 'uom': l['uom'], 'data': extra or {}}
+    return d
+bad = [gline(l, {'acceptedQty': '4', 'rejectedQty': '1'} if 'heater' in l['description'].lower() else None) for l in gl]
+s, e = call('PUT', f"/docs/GRN/{grn['id']}", {'vendorId': v1['id'], 'fields': {'refNo': f'INV-{SUF}', 'warehouseId': raw['id']}, 'lines': bad}, expect=400)
+check('GRN accepted + rejected must equal received', 'must equal' in str(e), e)
+good = [gline(l, {'acceptedQty': '3', 'rejectedQty': '1'} if 'heater' in l['description'].lower() else None) for l in gl]
+s, _ = call('PUT', f"/docs/GRN/{grn['id']}", {'vendorId': v1['id'], 'fields': {'refNo': f'INV-{SUF}', 'warehouseId': raw['id']}, 'lines': good}, expect=200)
+call('POST', f"/docs/GRN/{grn['id']}/submit", {}, expect=201)
+s, st = call('GET', f"/stores/stock?q=RM-HTR6", expect=200)
+by_wh = {r['warehouseId']: r['qty'] for r in st['rows']}
+check('accepted heaters in raw store, rejected in rejection store', float(by_wh.get(raw['id'], 0)) == 11 and float(by_wh.get(rejw['id'], 0)) >= 1, by_wh)
+htr_id = next(l['itemId'] for l in gl if 'heater' in l['description'].lower())
+s, led = call('GET', f"/stores/stock/ledger?itemId={htr_id}", expect=200)
+check('stock ledger shows opening and GRN', any(m['docType'] == 'OPENING' for m in led) and any(m['docType'] == 'GRN' for m in led), [m['docType'] for m in led])
+s, pb = call('POST', f"/docs/GRN/{grn['id']}/convert", {'target': 'PB', 'fields': {'refNo': f'V/INV/{SUF}', 'refDate': TODAY}}, expect=201)
+pbl = [gline(l) for l in pb['lines']]
+for l in pbl:
+    if 'heater' in l['description'].lower(): l['rate'] = str(float(l['rate']) * 1.10)
+call('PUT', f"/docs/PB/{pb['id']}", {'vendorId': v1['id'], 'fields': {'refNo': f'V/INV/{SUF}', 'refDate': TODAY}, 'lines': pbl}, expect=200)
+s, m = call('GET', f"/bills/purchase-bills/{pb['id']}/match", expect=200)
+check('3-way match flags qty over accepted and rate over PO', not m['ok'] and any(any('accepted' in i for i in l['issues']) and any('above PO rate' in i for i in l['issues']) for l in m['lines']), m.get('summary'))
+s, sub = call('POST', f"/docs/PB/{pb['id']}/submit", {}, expect=201)
+check('mismatched bill goes to approval', sub['status'] == 'SUBMITTED' and any('3-way' in a for a in sub['approvalsNeeded']), sub)
+call('POST', f"/docs/PB/{pb['id']}/approve", {}, expect=201)
+s, e = call('POST', '/docs/PB', {'vendorId': v1['id'], 'fields': {'refNo': f'v-inv-{SUF}'}, 'lines': [{'description': 'x', 'qty': '1', 'rate': '1', 'taxRatePct': '0'}]}, expect=400)
+check('duplicate vendor bill number refused', 'already passed' in str(e), e)
+pbd = doc('PB', pb['id'])
+s, dn = call('POST', f"/docs/PB/{pb['id']}/convert", {'target': 'PDN', 'fields': {'kind': 'RATE'}, 'lines': [{'lineId': next(l['id'] for l in pbd['lines'] if 'heater' in l['description'].lower()), 'qty': '1'}]}, expect=201)
+call('POST', f"/docs/PDN/{dn['id']}/submit", {}, expect=201)
+after_dn = doc('PB', pb['id'])
+check('debit note reduces the bill balance', float(after_dn['balanceDue']) < float(pbd['balanceDue']), (pbd['balanceDue'], after_dn['balanceDue']))
+s, pay = call('POST', f"/docs/PB/{pb['id']}/convert", {'target': 'PAY', 'fields': {'amount': after_dn['balanceDue'], 'mode': 'NEFT', 'refNo': f'UTR{SUF}P'}}, expect=201)
+call('POST', f"/docs/PAY/{pay['id']}/submit", {}, expect=201)
+pbf = doc('PB', pb['id'])
+check('payment settles the bill', float(pbf['balanceDue']) == 0 and pbf['stage'] == 'PAID', (pbf['balanceDue'], pbf['stage']))
+s, ro = call('GET', '/mrp/reorder', expect=200)
+check('reorder list works', isinstance(ro, list))
+print('phase 3: job work and ITC-04')
+pipe_item = lk('product', 'RM-SSP25')[0]
+s, jo = call('POST', '/docs/JWC', {'vendorId': v2['id'], 'fields': {'kind': 'OUT', 'warehouseId': raw['id'], 'process': 'Bending'}, 'lines': [{'itemId': pipe_item['id'], 'description': 'SS304 pipe 25 NB', 'qty': '10', 'rate': '640', 'uom': 'MTR'}]}, expect=201)
+call('POST', f"/docs/JWC/{jo['id']}/submit", {}, expect=201)
+s, ji = call('POST', f"/docs/JWC/{jo['id']}/convert", {'target': 'JWC', 'lines': [{'lineId': jo['lines'][0]['id'], 'qty': '6'}]}, expect=201)
+check('receive-back challan is IN', ji.get('kind') == 'IN', ji.get('kind'))
+call('POST', f"/docs/JWC/{ji['id']}/submit", {}, expect=201)
+fy = time.strftime('%Y') + '-' + str(int(time.strftime('%y')) + 1) if int(time.strftime('%m')) >= 4 else str(int(time.strftime('%Y')) - 1) + '-' + time.strftime('%y')
+qn = {1: 'Q4', 2: 'Q4', 3: 'Q4', 4: 'Q1', 5: 'Q1', 6: 'Q1', 7: 'Q2', 8: 'Q2', 9: 'Q2', 10: 'Q3', 11: 'Q3', 12: 'Q3'}[int(time.strftime('%m'))]
+s, it = call('GET', f'/stores/job-work/itc04?fy={fy}&period={qn}', expect=200)
+row = next((r for r in it['rows'] if r['challanNo'] == jo['docNo']), None)
+check('ITC-04 shows 4 m pending with the job worker', row and row['pending'] == '4.000' and row['state'] == 'OPEN', row)
 
 print('permissions')
 sales = login('rahul.sharma@sumeshpetroleum.com', 'Sales@123')

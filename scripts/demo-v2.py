@@ -55,4 +55,19 @@ ti = submit('TI', convert('SO', so, 'TI', {'kind': 'MACHINE'}))
 t = call('GET', f'/docs/TI/{ti["id"]}')
 rc = submit('RCPT', convert('TI', ti, 'RCPT', {'amount': t['balanceDue'], 'mode': 'NEFT', 'refNo': 'UTR-DEMO-BAL'}))
 print(f'  {lead["docNo"]} → {enq["docNo"]} → {qtn["docNo"]} → {so["docNo"]} → {pi["docNo"]} → {adv["docNo"]} → {ti["docNo"]} (advance {t["adjustedTotal"]} adjusted) → {rc["docNo"]}')
+
+print('Purchase lane: order BOM → indent (MRP shortages) → PO → GRN → purchase bill (3-way match) → payment')
+vend = first('vendor', '')
+raw = [w for w in call('GET', '/lookup/warehouse?q=') if 'Raw' in w['label']][0]
+ob = submit('OBOM', convert('SO', so, 'OBOM'))
+try:
+    ind = submit('IND', convert('OBOM', ob, 'IND', {'department': 'Production'}))
+    po = submit('PO', convert('IND', ind, 'PO', {'vendorId': vend['id'], 'dueDate': LATER, 'warehouseId': raw['id']}))
+    grn = submit('GRN', convert('PO', po, 'GRN', {'refNo': 'VINV-DEMO', 'warehouseId': raw['id']}))
+    pb = submit('PB', convert('GRN', grn, 'PB', {'refNo': f'VB-{int(time.time())}', 'refDate': TODAY}))
+    b = call('GET', f'/docs/PB/{pb["id"]}')
+    pay = submit('PAY', convert('PB', pb, 'PAY', {'amount': b['balanceDue'], 'mode': 'NEFT', 'refNo': 'UTR-DEMO-PAY'}))
+    print(f'  {ob["docNo"]} → {ind["docNo"]} → {po["docNo"]} → {grn["docNo"]} → {pb["docNo"]} → {pay["docNo"]}')
+except SystemExit as e:
+    print('  stopped:', e)
 print('Done.')

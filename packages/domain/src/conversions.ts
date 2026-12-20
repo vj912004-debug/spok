@@ -21,6 +21,7 @@ export const CONVERSIONS: Record<string, Conversion[]> = {
   IND: [C('RFQ', 'Send RFQ'), C('PO', 'Create purchase order')],
   RFQ: [C('PO', 'Create purchase order')],
   PO: [C('GE', 'Record gate entry'), C('GRN', 'Receive goods (GRN)'), C('JWC', 'Send job-work challan')],
+  JWC: [C('JWC', 'Receive back from job worker')],
   GE: [C('GRN', 'Receive goods (GRN)')],
   GRN: [C('IQC', 'Incoming QC'), C('PB', 'Pass purchase bill')],
   PB: [C('PDN', 'Raise debit note'), C('PAY', 'Pay vendor')],

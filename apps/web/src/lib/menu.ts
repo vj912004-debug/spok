@@ -27,7 +27,7 @@ export const MENU: MenuGroup[] = [
   ] },
   { key: 'engineering', label: 'Engineering & MRP', icon: 'drafting', items: docs('OBOM', 'ECN', 'IND') },
   { key: 'purchase', label: 'Purchase', icon: 'cart', items: [...docs('RFQ', 'PO'), ...docs('PB', 'PDN')] },
-  { key: 'stores', label: 'Stores', icon: 'warehouse', items: [...docs('GE', 'GRN', 'MIS', 'MRN', 'STR', 'GP', 'JWC'), { label: 'Stock balance', href: '/stores/stock', perm: 'stores:view' }] },
+  { key: 'stores', label: 'Stores', icon: 'warehouse', items: [...docs('GE', 'GRN', 'MIS', 'MRN', 'STR', 'GP', 'JWC'), { label: 'Stock balance & reorder', href: '/stores/stock', perm: 'stores:view' }, { label: 'ITC-04 (job work)', href: '/stores/itc04', perm: 'stores:view' }] },
   { key: 'production', label: 'Production & QC', icon: 'factory', items: docs('JC', 'RWK', 'IQC', 'FAT', 'TC') },
   { key: 'dispatch', label: 'Dispatch & Billing', icon: 'truck', items: docs('PL', 'DC', 'ICR', 'TI', 'CN', 'DN') },
   { key: 'rental', label: 'Rental', icon: 'key', items: docs('RQ', 'RA', 'SD', 'RDC', 'RRC', 'RIN') },
