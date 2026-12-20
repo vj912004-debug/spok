@@ -27,6 +27,10 @@ export const SETTING_DEFAULTS = {
   'ewb.threshold': '50000',
   /** rent invoices raised by the daily job: false = drafts for accounts to check, true = submitted */
   'rent.autoSubmit': 'false',
+  /** company holidays (YYYY-MM-DD, comma separated) skipped when counting leave days */
+  'hr.holidays': '2026-01-26,2026-03-04,2026-08-15,2026-10-02,2026-11-08,2026-11-09',
+  /** casual + sick leave days allowed per employee per financial year */
+  'hr.leavePerYear': '18',
 } as const;
 export type SettingKey = keyof typeof SETTING_DEFAULTS;
 

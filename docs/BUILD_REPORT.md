@@ -551,3 +551,91 @@ Automated checks:
 - Notifications are stored for the bell. The bell screen, e-mail and WhatsApp come in Phase 8.
 - Service vans are ordinary stores: create a store per van to track van stock.
 - The AMC value is billed per instalment. Visits beyond the plan (breakdowns) are raised as tickets and invoiced under the cover approval rule.
+
+## Phase 7 — Machine timeline, costing, finance, statutory, HR basics
+
+### What was built
+
+**Rules in `packages/domain/src/ledger.ts`** (pure, unit-tested):
+- **Chart of control accounts** (27 accounts): bank, cash, debtors, GST input / output by head, GST under reverse charge, TDS receivable / payable, creditors, rental security deposits (a liability), sales, rent, service and AMC income, other income, purchases, expense heads and round off.
+- **The journal each document posts when approved:**
+  - Tax invoice / debit note: debtors Dr; income Cr by invoice kind (machine sale → sales, rent → rent income, service → service income, AMC → AMC income, damage → other income); output CGST / SGST / IGST Cr. A credit note is the mirror.
+  - Purchase bill: purchases and input GST Dr, creditors Cr. Under reverse charge, input GST Dr and GST payable (RCM) Cr, with the creditor for the bill value only. A purchase debit note is the mirror.
+  - Receipt: bank (or cash) and TDS receivable Dr, debtors Cr for the gross. Payment: creditors Dr for the gross, bank and TDS payable Cr.
+  - Security deposit: received → bank Dr / deposits Cr; refunded → the reverse; adjusted → deposits Dr / debtors Cr.
+  - Expense: expense head and input GST Dr, cash Cr. Journal voucher: ledger codes from its lines, and it must balance.
+  - Every line carries the party, the cost centre (manufacturing, rental, service, admin) and the machine, so statements, cost-centre margins and machine P&L read straight from the ledger.
+  - A rounding difference under ₹1 goes to round off; anything bigger is refused.
+- **Trial balance**, **profit and loss**, **ageing** (0–30 … 180+ days past due).
+- **GSTR-1:** B2B invoice-wise, B2CL (inter-state to unregistered above ₹1,00,000), B2CS by place of supply and rate, credit / debit notes, HSN summary.
+- **GSTR-3B:** 3.1(a) outward, 3.1(d) reverse charge, 4(A) ITC, and cash payable after set-off in the section 49A/49B order. Reverse-charge tax is always paid in cash.
+- **Leave days** (Sundays and company holidays skipped, half days) and the **attendance summary**.
+
+**API (`apps/api/src/modules/finance/`):**
+- **Ledger postings:** an engine hook on TI, CN, DN, RCPT, PB, PDN, PAY, SD, EXP and JV.
+  - On submit it checks the posting can be made (balanced JV, known ledger codes).
+  - On approval it writes one JournalEntry with its lines.
+  - Cancelling an approved document marks the entry reversed and posts the reversal (`…/REV`).
+  - The chart is created on start-up.
+  - **Post missing entries** (`POST finance/repost`) back-posts approved documents from before Phase 7, or imported ones. On the demo data: 246 documents posted, trial balance balanced.
+- **Reports:**
+  - `GET finance/trial-balance` (with P&L)
+  - `GET finance/ledger/:code` (opening, running balance)
+  - `GET finance/party/:type/:id` (statement of account, plus the deposit held)
+  - `GET finance/ageing`
+  - `GET finance/cost-centres`
+  - `GET finance/accounts`
+- **Statutory:**
+  - `GET statutory/gstr1`
+  - `GET statutory/gstr1.json` (GST offline-tool JSON: b2b, b2cl, b2cs, cdnr, hsn)
+  - `GET statutory/gstr3b`
+  - `GET statutory/tds` (deducted by customers / by us)
+- **Costing:**
+  - `GET costing/machines/:id`: cost of the machine (job-card material, else the master's original cost), income by account and direct costs from ledger lines tagged with the machine, spares used on its service visits at stock cost, margin and % of cost recovered.
+  - `GET costing/machines`: the whole rental fleet.
+- **HR basics:**
+  - `GET/POST hr/attendance` (daily register; future dates refused)
+  - `GET hr/attendance/summary` (month, working days)
+  - `GET/POST hr/leaves`: apply for yourself, or HR for anyone. Sundays and holidays (`hr.holidays`) are skipped, overlaps refused, and the yearly paid allowance is `hr.leavePerYear` (18).
+  - `POST hr/leaves/:id/decide`: you cannot approve your own leave. Approval marks attendance as leave and notifies the employee.
+
+**Screens:**
+- Finance menu:
+  - **Trial balance & P&L**, with cost-centre margins and a link from each account to its ledger.
+  - **Statement of account**.
+  - **Receivables / payables ageing**.
+  - **GST returns & TDS** (tabs, GSTR-1 JSON download).
+  - **Rental fleet costing**.
+- New **HR** menu: **Attendance** (one-click P / A / ½ / L / OD per employee, "Mark rest present", month summary) and **Leave** (apply, approve / reject).
+- Machine record: new **Costing** tab. *Money over its life* now reads the ledger.
+
+**Fixes:**
+- The machine record looked for AMC dates under the wrong keys, so active AMCs were not shown.
+- The damage invoice in the smoke test is now submitted, so its income reaches the machine's costing.
+
+### How to test
+
+```bash
+npm run db:seed && npm run build
+python3 scripts/smoke-v2.py && python3 scripts/demo-v2.py
+```
+
+1. Finance → **Trial balance & P&L**. If you upgraded with existing data, press **Post missing entries** once. Debits equal credits. Click *Rent income* to see each rent invoice.
+2. **Statement of account** → a customer: invoices, receipts and notes with a running balance, and the deposit held.
+3. New **Journal voucher**: 5230 Dr ₹750, 1110 Cr ₹700. Submit is refused. Make the credit ₹750 and submit: it appears in ledger 5230. Cancel it: the reversal appears.
+4. **GST returns & TDS** for this month: B2B / B2CS / HSN, GSTR-3B cash payable, **GSTR-1 JSON** download.
+5. **Rental fleet costing**, then a machine → **Costing** tab.
+6. HR → **Attendance**: mark the day. Sign in as `vikram.patel@sumeshpetroleum.com` → HR → **Leave**: apply Monday to Sunday (6 days). As admin, approve: the attendance register shows L on those days.
+
+Automated checks:
+- Domain: 116 tests, 12 new: postings ×6, trial balance / P&L, ageing, GSTR-1, GSTR-3B, leave days, attendance.
+- `smoke-v2.py`: 18 new Phase 7 checks.
+- `demo-v2.py`: books step (repost + trial balance).
+
+### Known gaps
+
+- Purchases are expensed when billed. There is no perpetual inventory account, closing stock valuation in the P&L, or depreciation of the rental fleet yet; the fleet "cost recovered" uses the machine's cost.
+- Bank reconciliation, the Tally export and the GSTR-2B match are not built. GSTR-3B is a working sheet: check it against GSTR-2B before filing.
+- Opening balances go in through a journal voucher against the capital account.
+- The ledger accounts are shared by both companies (as masters are); the entries are per company.
+- HR is attendance and leave only. Payroll, PF / ESI and salary slips are out of scope for this phase.

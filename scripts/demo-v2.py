@@ -139,4 +139,11 @@ try:
     print(f"  {amc_txt} → assigned to {eng['label']} → {v['svr']['docNo']}{(' + ' + v['otr']['docNo']) if v.get('otr') else ''}")
 except SystemExit as e:
     print('  stopped:', e)
+print('Books: post anything missing, then the trial balance')
+try:
+    rp = call('POST', '/finance/repost', {})
+    tb = call('GET', '/finance/trial-balance')
+    print(f"  {rp['posted']} posted now · debit {tb['totalDebit']} = credit {tb['totalCredit']} · profit {tb['pnl']['profit']}")
+except SystemExit as e:
+    print('  stopped:', e)
 print('Done.')

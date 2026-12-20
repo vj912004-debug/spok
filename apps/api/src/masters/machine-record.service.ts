@@ -44,7 +44,8 @@ export class MachineRecordService {
     const warrantyActive = !!m.warrantyEnd && m.warrantyEnd >= today && (!m.warrantyStart || m.warrantyStart <= today);
     const amc = docs.find((d) => d.docType === 'AMC' && d.status === 'APPROVED' && (() => {
       const data = (d.data ?? {}) as Record<string, string>;
-      return (!data.periodFrom || new Date(data.periodFrom) <= today) && (!data.periodTo || new Date(data.periodTo) >= today);
+      const from = data.startDate ?? data.periodFrom, to = data.endDate ?? data.periodTo;
+      return (!from || new Date(from) <= today) && (!to || new Date(`${to}T23:59:59Z`) >= today);
     })());
     let revenue = dec(0), cost = dec(0);
     for (const e of m.events) {
@@ -59,7 +60,7 @@ export class MachineRecordService {
       coverage: {
         warranty: warrantyActive ? 'ACTIVE' : m.warrantyEnd ? 'EXPIRED' : 'NONE',
         warrantyEnd: m.warrantyEnd,
-        amc: amc ? { id: amc.id, docNo: amc.docNo, to: ((amc.data ?? {}) as Record<string, string>).periodTo ?? null } : null,
+        amc: amc ? { id: amc.id, docNo: amc.docNo, to: ((amc.data ?? {}) as Record<string, string>).endDate ?? ((amc.data ?? {}) as Record<string, string>).periodTo ?? null } : null,
       },
       totals: { revenue: money2(revenue), cost: money2(cost), margin: money2(revenue.sub(cost)) },
       openService,

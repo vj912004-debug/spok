@@ -32,7 +32,15 @@ export const MENU: MenuGroup[] = [
   { key: 'dispatch', label: 'Dispatch & Billing', icon: 'truck', items: docs('PL', 'DC', 'ICR', 'TI', 'CN', 'DN') },
   { key: 'rental', label: 'Rental', icon: 'key', items: [...docs('RQ', 'RA', 'SD', 'RDC', 'RRC', 'RIN'), { label: 'Fleet availability', href: '/rental/availability', perm: 'rental:view' }, { label: 'Rent billing', href: '/rental/billing', perm: 'rental:view' }] },
   { key: 'service', label: 'Service', icon: 'wrench', items: [...docs('ST', 'SQ', 'SVR', 'OTR', 'AMC'), { label: 'My jobs (engineer)', href: '/m/jobs', perm: 'service:view' }, { label: 'AMC visits & renewals', href: '/service/amc-due', perm: 'service:view' }] },
-  { key: 'finance', label: 'Finance', icon: 'wallet', items: docs('PAY', 'JV', 'EXP') },
+  { key: 'finance', label: 'Finance', icon: 'wallet', items: [...docs('PAY', 'JV', 'EXP'),
+    { label: 'Trial balance & P&L', href: '/finance/trial-balance', perm: 'finance:view' },
+    { label: 'Statement of account', href: '/finance/statement', perm: 'finance:view' },
+    { label: 'Receivables / payables ageing', href: '/finance/ageing', perm: 'finance:view' },
+    { label: 'GST returns & TDS', href: '/statutory/gst', perm: 'statutory:view' },
+    { label: 'Rental fleet costing', href: '/costing/fleet', perm: 'costing:view' }] },
+  { key: 'hr', label: 'HR', icon: 'users', items: [
+    { label: 'Attendance', href: '/hr/attendance', perm: 'hr:view' },
+    { label: 'Leave', href: '/hr/leaves' }] },
   { key: 'settings', label: 'Settings', icon: 'settings', items: [
     { label: 'Companies & years', href: '/settings/companies', perm: 'settings:view' },
     { label: 'Number series', href: '/settings/series', perm: 'settings:view' },

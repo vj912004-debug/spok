@@ -21,6 +21,8 @@ type Rec = {
   docs: { id: string; docType: string; docNo: string; revision: number; docDate: string; status: string; partyName: string | null; grandTotal: string }[];
 };
 
+type Costing = { buildCost: string; buildSource: string; income: { name: string; amount: string }[]; totalIncome: string; expenses: { name: string; amount: string }[]; totalExpense: string; operatingMargin: string; paybackPct: string | null };
+
 const label = (opts: { value: string; label: string }[], v: string | null) => opts.find((o) => o.value === v)?.label ?? v ?? '—';
 
 /** One serial's whole life: build, FAT, sale, install, warranty/AMC, rentals, service, oil tests, money. */
@@ -29,7 +31,9 @@ export default function MachineRecord({ params }: { params: Promise<{ id: string
   const { can } = useCompany();
   const [r, setR] = useState<Rec | null>(null);
   const [error, setError] = useState('');
-  const [tab, setTab] = useState<'timeline' | 'docs'>('timeline');
+  const [tab, setTab] = useState<'timeline' | 'docs' | 'costing'>('timeline');
+  const [cost, setCost] = useState<Costing | null>(null);
+  useEffect(() => { api<Costing>(`/costing/machines/${id}`).then(setCost).catch(() => setCost(null)); }, [id]);
   useEffect(() => { api<Rec>(`/machines/${id}/record`).then(setR).catch((e) => setError(e.message)); }, [id]);
   if (error) return <div className="p-4"><ErrorNote>{error}</ErrorNote></div>;
   if (!r) return <div className="p-6 text-sm text-[var(--ink-muted)]">Loading…</div>;
@@ -62,14 +66,34 @@ export default function MachineRecord({ params }: { params: Promise<{ id: string
           </Panel>
           <Panel title="Money over its life">
             <div className="grid grid-cols-3 gap-1 text-xs"><span className="text-[var(--ink-muted)]">Revenue</span><span className="text-[var(--ink-muted)]">Cost</span><span className="text-[var(--ink-muted)]">Margin</span>
-              <span className="font-semibold tabular-nums">{inr(r.totals.revenue, 0)}</span><span className="font-semibold tabular-nums">{inr(r.totals.cost, 0)}</span><span className={`font-semibold tabular-nums ${Number(r.totals.margin) < 0 ? 'text-red-700' : 'text-emerald-700'}`}>{inr(r.totals.margin, 0)}</span></div>
+              {(() => {
+                // ledger-based when available (income and direct costs booked to the machine + its build cost), else timeline amounts
+                const rev = cost ? Number(cost.totalIncome) : Number(r.totals.revenue);
+                const cst = cost ? Number(cost.buildCost) + Number(cost.totalExpense) : Number(r.totals.cost);
+                return <><span className="font-semibold tabular-nums">{inr(rev, 0)}</span><span className="font-semibold tabular-nums">{inr(cst, 0)}</span><span className={`font-semibold tabular-nums ${rev - cst < 0 ? 'text-red-700' : 'text-emerald-700'}`}>{inr(rev - cst, 0)}</span></>;
+              })()}</div>
             <div className="mt-1 text-xs text-[var(--ink-muted)]">{r.openService} open service job(s){r.lastOilTest ? ` · last oil test ${dmy(r.lastOilTest.date)}` : ''}</div>
           </Panel>
         </div>
         <div className="flex gap-1 border-b border-[var(--border)]">
-          {(['timeline', 'docs'] as const).map((t) => <button key={t} type="button" onClick={() => setTab(t)} className={`border-b-2 px-3 py-1.5 text-xs font-medium ${tab === t ? 'border-[var(--navy)] text-[var(--navy)]' : 'border-transparent text-[var(--ink-muted)]'}`}>{t === 'timeline' ? `Timeline (${m.events.length})` : `Documents (${r.docs.length})`}</button>)}
+          {(['timeline', 'docs', 'costing'] as const).map((t) => <button key={t} type="button" onClick={() => setTab(t)} className={`border-b-2 px-3 py-1.5 text-xs font-medium ${tab === t ? 'border-[var(--navy)] text-[var(--navy)]' : 'border-transparent text-[var(--ink-muted)]'}`}>{t === 'timeline' ? `Timeline (${m.events.length})` : t === 'docs' ? `Documents (${r.docs.length})` : 'Costing'}</button>)}
         </div>
-        {tab === 'timeline' ? (
+        {tab === 'costing' ? (cost ? (
+          <div className="grid max-w-3xl gap-3 md:grid-cols-2">
+            <Panel title="Income (ledger)">
+              {cost.income.length ? cost.income.map((i) => <div key={i.name} className="flex justify-between text-[13px]"><span>{i.name}</span><span className="tabular-nums">{inr(i.amount)}</span></div>) : <div className="text-xs text-[var(--ink-muted)]">No income booked to this machine.</div>}
+              <div className="mt-1 flex justify-between border-t border-[var(--border)] pt-1 text-[13px] font-medium"><span>Total</span><span className="tabular-nums">{inr(cost.totalIncome)}</span></div>
+            </Panel>
+            <Panel title="Direct costs">
+              {cost.expenses.length ? cost.expenses.map((i) => <div key={i.name} className="flex justify-between text-[13px]"><span>{i.name}</span><span className="tabular-nums">{inr(i.amount)}</span></div>) : <div className="text-xs text-[var(--ink-muted)]">No costs booked to this machine.</div>}
+              <div className="mt-1 flex justify-between border-t border-[var(--border)] pt-1 text-[13px] font-medium"><span>Total</span><span className="tabular-nums">{inr(cost.totalExpense)}</span></div>
+            </Panel>
+            <Panel title="Result" className="md:col-span-2">
+              <div className="grid grid-cols-3 gap-2 text-[13px]"><span className="text-xs text-[var(--ink-muted)]">Cost of machine ({cost.buildSource})</span><span className="text-xs text-[var(--ink-muted)]">Operating margin</span><span className="text-xs text-[var(--ink-muted)]">Cost recovered</span>
+                <span className="font-semibold tabular-nums">{inr(cost.buildCost)}</span><span className={`font-semibold tabular-nums ${Number(cost.operatingMargin) < 0 ? 'text-red-700' : 'text-emerald-700'}`}>{inr(cost.operatingMargin)}</span><span className="font-semibold tabular-nums">{cost.paybackPct != null ? `${cost.paybackPct}%` : '—'}</span></div>
+            </Panel>
+          </div>
+        ) : <div className="text-sm text-[var(--ink-muted)]">Loading…</div>) : tab === 'timeline' ? (
           <ol className="relative ml-2 border-l border-[var(--border)]">
             {m.events.map((e) => (
               <li key={e.id} className="mb-3 ml-4">

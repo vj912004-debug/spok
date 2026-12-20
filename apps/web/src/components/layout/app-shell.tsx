@@ -5,7 +5,7 @@ import { useEffect, useState } from 'react';
 import { usePathname, useRouter } from 'next/navigation';
 import {
   Building2, ChevronDown, Cog, Database, Factory, Handshake, Home, KeyRound, LogOut, Menu as MenuIcon, PanelLeftClose,
-  PencilRuler, Search, Settings, ShoppingCart, Truck, Wallet, Warehouse, Wrench,
+  PencilRuler, Search, Settings, ShoppingCart, Truck, Users, Wallet, Warehouse, Wrench,
 } from 'lucide-react';
 import { useAuth } from '@/lib/auth';
 import { CompanyProvider, useCompany } from '@/lib/company';
@@ -16,7 +16,7 @@ import { useHotkeys } from '@/hooks/use-hotkeys';
 
 const ICONS: Record<string, React.ComponentType<{ className?: string }>> = {
   home: Home, database: Database, cog: Cog, handshake: Handshake, drafting: PencilRuler, cart: ShoppingCart, warehouse: Warehouse,
-  factory: Factory, truck: Truck, key: KeyRound, wrench: Wrench, wallet: Wallet, settings: Settings,
+  factory: Factory, truck: Truck, key: KeyRound, wrench: Wrench, wallet: Wallet, settings: Settings, users: Users,
 };
 
 export function AppShell({ children }: { children: React.ReactNode }) {
