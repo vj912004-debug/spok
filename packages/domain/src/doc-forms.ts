@@ -342,7 +342,6 @@ export const DOC_FORMS: Record<string, DocFormDef> = {
   },
   AMC: {
     party: 'customer', lines: true, tax: true, linesLabel: 'Machines covered',
-    lineFields: [{ key: 'machineId', label: 'Machine', kind: 'machine' }],
     fields: [
       SITE,
       { key: 'startDate', label: 'From', kind: 'date', required: true }, { key: 'endDate', label: 'To', kind: 'date', required: true },

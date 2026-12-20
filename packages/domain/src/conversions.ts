@@ -39,7 +39,7 @@ export const CONVERSIONS: Record<string, Conversion[]> = {
   ST: [C('SQ', 'Create service quotation'), C('SVR', 'Visit report')],
   SQ: [C('SVR', 'Visit report')],
   SVR: [C('OTR', 'Oil test report'), C('MIS', 'Issue spares'), C('TI', 'Create service invoice')],
-  AMC: [C('TI', 'Create AMC invoice')],
+  AMC: [C('TI', 'Create AMC invoice'), C('ST', 'Schedule AMC visit')],
 };
 
 export const conversionsFor = (from: string): Conversion[] => CONVERSIONS[from] ?? [];
@@ -59,14 +59,14 @@ export const SIDE_LANES: Record<string, string[]> = {
   TI: ['ICR', 'CN', 'DN'],
   RDC: ['TI'],
   SVR: ['OTR', 'MIS'],
-  AMC: ['TI'],
+  AMC: ['TI', 'ST'],
 };
 export const MAIN_LANE = 'MAIN';
 /**
  * Targets that work on amounts, not quantities: a credit or debit note copies the invoice lines
  * for reference but never uses up their quantity (several price-difference notes are normal).
  */
-export const UNMETERED: Record<string, string[]> = { TI: ['CN', 'DN'], RDC: ['TI'] };
+export const UNMETERED: Record<string, string[]> = { TI: ['CN', 'DN'], RDC: ['TI'], AMC: ['TI', 'ST'] };
 export const isMetered = (from: string, to: string) => !UNMETERED[from]?.includes(to);
 export const laneOf = (from: string, to: string): string => (SIDE_LANES[from]?.includes(to) ? to : MAIN_LANE);
 /** Lanes a source has: MAIN (if any target is in it) plus each side lane. */

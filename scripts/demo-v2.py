@@ -116,4 +116,27 @@ try:
     print(f'  {ra["docNo"]} → {sd["docNo"]} → {rdc["docNo"]} ({free[0]["serial"]}) → rent invoices {", ".join(mine) or "none due yet"}')
 except SystemExit as e:
     print('  stopped:', e)
+print('Service lane: AMC → instalment invoice → AMC visit ticket → engineer assigned → visit report (+ oil test) from the phone screen')
+try:
+    mach = [m for m in call('GET', '/masters/machines?pageSize=50')['items'] if m.get('ownershipType') == 'SOLD'] or call('GET', '/masters/machines?pageSize=5')['items']
+    m0 = next((m for m in mach if call('GET', f"/service/coverage/{m['id']}")['coverage']['kind'] != 'AMC'), mach[0])
+    amcp = first('product', 'AMC-OFM')
+    y0 = time.strftime('%Y-%m-01')
+    y1 = time.strftime('%Y-%m-%d', time.localtime(time.mktime(time.strptime(y0, '%Y-%m-%d')) + 364 * 86400))
+    amc = call('POST', '/docs/AMC', {'customerId': cust['id'], 'fields': {'startDate': y0, 'endDate': y1, 'visitsPerYear': 4, 'billing': 'QUARTERLY'},
+        'lines': [{'itemId': amcp['id'], 'description': f"AMC — {m0['name']}", 'qty': '1', 'rate': '60000', 'taxRatePct': '18', 'hsn': '998719', 'machineId': m0['id']}]})
+    try:
+        amc = submit('AMC', amc)
+        inv = submit('TI', convert('AMC', amc, 'TI'))
+        st = submit('ST', convert('AMC', amc, 'ST', {'source': 'CALL'}))
+        amc_txt = f"{amc['docNo']} → instalment {inv['docNo']} → visit {st['docNo']}"
+    except SystemExit as e:
+        amc_txt = 'AMC not made (' + (str(e).split('message":"')[-1][:90]) + ')'
+        st = submit('ST', call('POST', '/docs/ST', {'customerId': cust['id'], 'fields': {'machineId': m0['id'], 'source': 'CALL', 'kind': 'BREAKDOWN', 'complaint': 'Vacuum not building up'}}))
+    eng = first('user', 'vikram')
+    call('POST', f"/service/tickets/{st['id']}/assign", {'engineerId': eng['id'], 'visitDate': TODAY})
+    v = call('POST', f"/service/tickets/{st['id']}/visit", {'workDone': 'Cleaned vacuum pump, replaced gaskets, filtration done', 'arrivedAt': '10:00', 'leftAt': '17:30', 'litresFiltered': '8000', 'oil': {'bdvBefore': '30', 'bdvAfter': '70', 'ppmBefore': '35', 'ppmAfter': '9'}})
+    print(f"  {amc_txt} → assigned to {eng['label']} → {v['svr']['docNo']}{(' + ' + v['otr']['docNo']) if v.get('otr') else ''}")
+except SystemExit as e:
+    print('  stopped:', e)
 print('Done.')

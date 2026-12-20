@@ -15,6 +15,10 @@ export const SETTING_DEFAULTS = {
   'amc.renewalNoticeDays': '30',
   'oil.bdvMinKv': '60',
   'oil.ppmMax': '15',
+  /** further oil acceptance limits (blank = shown, not judged); set them to the standard you test to */
+  'oil.acidityMax': '0.2',
+  'oil.iftMin': '22',
+  'oil.tanDeltaMax': '',
   'service.posRule': 'SITE',
   /** FAT limits besides oil BDV / PPM */
   'fat.vacuumMaxMbar': '1',

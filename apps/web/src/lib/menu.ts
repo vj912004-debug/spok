@@ -31,7 +31,7 @@ export const MENU: MenuGroup[] = [
   { key: 'production', label: 'Production & QC', icon: 'factory', items: docs('JC', 'RWK', 'IQC', 'FAT', 'TC') },
   { key: 'dispatch', label: 'Dispatch & Billing', icon: 'truck', items: docs('PL', 'DC', 'ICR', 'TI', 'CN', 'DN') },
   { key: 'rental', label: 'Rental', icon: 'key', items: [...docs('RQ', 'RA', 'SD', 'RDC', 'RRC', 'RIN'), { label: 'Fleet availability', href: '/rental/availability', perm: 'rental:view' }, { label: 'Rent billing', href: '/rental/billing', perm: 'rental:view' }] },
-  { key: 'service', label: 'Service', icon: 'wrench', items: docs('ST', 'SQ', 'SVR', 'OTR', 'AMC') },
+  { key: 'service', label: 'Service', icon: 'wrench', items: [...docs('ST', 'SQ', 'SVR', 'OTR', 'AMC'), { label: 'My jobs (engineer)', href: '/m/jobs', perm: 'service:view' }, { label: 'AMC visits & renewals', href: '/service/amc-due', perm: 'service:view' }] },
   { key: 'finance', label: 'Finance', icon: 'wallet', items: docs('PAY', 'JV', 'EXP') },
   { key: 'settings', label: 'Settings', icon: 'settings', items: [
     { label: 'Companies & years', href: '/settings/companies', perm: 'settings:view' },

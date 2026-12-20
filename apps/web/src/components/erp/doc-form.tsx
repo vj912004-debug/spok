@@ -19,6 +19,7 @@ import { SalesExtras } from './sales-extras';
 import { PurchaseExtras } from './purchase-extras';
 import { BillingExtras } from './billing-extras';
 import { RentalExtras } from './rental-extras';
+import { ServiceExtras } from './service-extras';
 
 export type Line = {
   key: string; id?: string; itemId: string | null; itemLabel?: string | null; description: string; hsn: string; uom: string;
@@ -267,6 +268,7 @@ export function DocForm({ type, id }: { type: string; id: string | null }) {
         {doc ? <PurchaseExtras doc={doc} reload={load} /> : null}
         {doc ? <BillingExtras doc={doc} reload={load} /> : null}
         {doc ? <RentalExtras doc={doc} /> : null}
+        {doc ? <ServiceExtras doc={doc} reload={load} /> : null}
 
         {doc ? (
           <div className="grid gap-3 lg:grid-cols-2">
@@ -347,7 +349,7 @@ export function LabelledPicker({ kind, value, ...p }: { kind: string; value: str
 }
 
 /** Documents whose lines carry a machine serial. */
-const SERIAL_LINE_TYPES = new Set(['GRN', 'STR', 'MIS', 'FAT', 'TC', 'PL', 'DC', 'ICR', 'TI', 'CN', 'RA', 'RDC', 'RRC', 'RIN', 'RWK']);
+const SERIAL_LINE_TYPES = new Set(['GRN', 'STR', 'MIS', 'FAT', 'TC', 'PL', 'DC', 'ICR', 'TI', 'CN', 'RA', 'RDC', 'RRC', 'RIN', 'RWK', 'AMC']);
 
 function LineGrid({ type, form, lines, editable, errors, balances, onChange }: { type: string; form: DocFormDef; lines: Line[]; editable: boolean; errors: Record<string, string>; balances?: Loaded['balances']; onChange: (l: Line[]) => void }) {
   const set = (i: number, patch: Partial<Line>) => onChange(lines.map((l, j) => (j === i ? { ...l, ...patch } : l)));

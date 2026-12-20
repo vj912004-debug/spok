@@ -440,7 +440,7 @@ export class RentalService implements OnModuleInit, OnModuleDestroy {
     if (this.lastRunDay === day || istHour < 6) return;
     this.lastRunDay = day;
     try {
-      const admin = await this.prisma.user.findFirst({ where: { isActive: true, role: { code: 'SUPER_ADMIN' } }, include: { role: true } });
+      const admin = await this.prisma.user.findFirst({ where: { status: 'ACTIVE', role: { code: 'SUPER_ADMIN' } }, include: { role: true } });
       if (!admin) return;
       for (const company of await this.prisma.company.findMany({ where: { isActive: true } })) {
         const ctx: Ctx = { user: { id: admin.id, email: admin.email, roleId: admin.roleId, roleCode: 'SUPER_ADMIN', permissions: [] }, company, companyId: company.id, fy: null };

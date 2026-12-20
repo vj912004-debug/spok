@@ -473,3 +473,81 @@ Automated checks:
 - The daily job runs inside the API process (no external scheduler). With several API instances, set `RENT_BILLING_JOB=off` on all but one (double runs are harmless but wasteful).
 - Rental quotation → agreement does not carry the machine; it is chosen on the agreement.
 - Rent invoices for machines out on rent across a financial year end are numbered in the year of the invoice date (today), not the period.
+
+## Phase 6 — Service
+
+### What was built
+
+**Rules in `packages/domain/src/service.ts`** (pure, unit-tested):
+- **Cover on a date:** warranty first (until the machine's warranty end), then any live AMC covering the date, else none. The label says which, and until when.
+- **Chargeable work under cover needs approval:** a service invoice with a value on a machine under warranty or AMC gives an approval reason.
+- **Oil test verdict:** BDV (≥ `oil.bdvMinKv`, default 60 kV) and moisture (≤ `oil.ppmMax`, 15 ppm), plus acidity (≤ 0.2 mg KOH/g), IFT (≥ 22 mN/m) and tan delta when limits are set. Readings after filtration decide; with no "after" reading, nothing is judged.
+- **AMC visit plan:** visits spread evenly over the contract, each in the middle of its slot. **Billing plan:** upfront, quarterly or half-yearly instalments, with the rounding difference on the last. **Renewal:** days left and whether the notice period (`amc.renewalNoticeDays`, 30) has started.
+
+**Engine hooks (`apps/api/src/modules/service/`):**
+- **Service ticket:**
+  - On save, the machine's cover is stored on the ticket.
+  - Approval sets stage OPEN (or ASSIGNED when an engineer is chosen) and notifies the service managers. The engineer gets a notification linking to their phone screen.
+  - **Assign engineer** (`POST service/tickets/:id/assign`) re-assigns with a visit date.
+- **Visit report** (ST → SVR):
+  - Engineer, visit date and cover come from the ticket.
+  - Spares lines need an item, a quantity and the van / store they came from. Approval takes them out of that store (no negative stock, as everywhere).
+  - The machine gets a SERVICE timeline entry and its last maintenance date. The ticket becomes VISITED.
+- **Oil test report** (SVR → OTR): the verdict is stored on submit. Approval sets stage PASS / FAIL and records an OIL_TEST timeline entry.
+- **Service invoice** (SVR → TI, kind SERVICE): spares lines are copied; add labour. If the machine is under warranty or AMC and the invoice has a value, **approval by the service manager or a director** is needed, with the reason shown.
+- **AMC contract:**
+  - Every line needs a machine. The dates and visits per year must make sense. A machine cannot be on two overlapping AMCs.
+  - Approval stores the visit and billing plans (stage ACTIVE) and records the AMC on each machine's timeline.
+  - **AMC → TI** bills the next instalment not yet invoiced (SAC 998719). **AMC → ST** schedules the next preventive visit (kind AMC visit, "visit n of N"). Neither uses up the AMC line quantity.
+  - A daily job (after 07:00 IST) notifies service and sales managers of visits due this week and renewals in the notice period. `SERVICE_REMINDER_JOB=off` turns it off.
+- **Endpoints:**
+  - `GET service/coverage/:machineId`
+  - `GET service/my-jobs` (`?all=1` for managers)
+  - `POST service/tickets/:id/visit`: the engineer's one-screen report. It makes and submits the visit report, and an oil test when readings are given.
+  - `GET service/amc/:id/plan`
+  - `GET service/amc/due`
+
+**Screens:**
+- **My jobs** (`/m/jobs`, built for a phone): the engineer's open jobs, critical first, with site, phone and cover. Opening a job gives the visit form: arrived / left (with *Now*), work done, litres, customer signature name, oil readings, spares from the van. One button submits.
+- Cover banner on tickets, visit reports and service invoices (amber when a chargeable invoice will need approval).
+- *Service job* panel on the ticket with **Assign engineer**.
+- *Oil test result* table on oil test reports.
+- *AMC plan* on contracts: visits with their tickets (overdue in red), instalments with their invoices, renewal warning.
+- **AMC visits & renewals** (Service menu).
+
+**Seed:**
+- Service engineer `vikram.patel@sumeshpetroleum.com` / `Service@123`, with access to both companies.
+- AMC item `AMC-OFM` (SAC 998719, 18%).
+
+**Fixes:**
+- The rent billing job looked up the administrator with a field that does not exist; it now uses `status: 'ACTIVE'`.
+- The AMC grid showed the machine twice (serial column and machine column).
+
+### How to test
+
+```bash
+npm run db:seed && npm run build
+python3 scripts/smoke-v2.py && python3 scripts/demo-v2.py
+```
+
+1. New **Service ticket** for a machine in warranty: the green banner shows the cover. Submit, then **Assign engineer** → Vikram Patel.
+2. Sign in as `vikram.patel@sumeshpetroleum.com` on a phone (or a narrow window) and open **/m/jobs**. Open the job, fill in the work done, BDV 32 → 72 kV and moisture 38 → 8 ppm, add a spare from the main store, then **Submit visit report**.
+3. Back as admin: the ticket is *visited*. The visit report took the spare out of stock. The oil test passed, and the machine timeline shows both.
+4. From the visit report, **F9** → *Oil test report* with BDV after 45: it fails, and the table shows why.
+5. **F9** → *Create service invoice*, add a labour line and submit: it waits for approval because the machine is under warranty.
+6. New **AMC contract**: one year, 4 visits, quarterly billing, ₹60,000. Submit: the AMC plan shows 4 visits and 4 instalments of ₹15,000. A second AMC for the same machine is refused.
+7. **F9** → *Create AMC invoice* (₹17,700 with GST); again for instalment 2. **F9** → *Schedule AMC visit* gives "visit 1 of 4".
+8. Service → **AMC visits & renewals**.
+
+Automated checks:
+- Domain: 104 tests, 7 new: cover ×2, oil verdict ×2, visit plan, billing plan, renewal.
+- `smoke-v2.py`: 20 new Phase 6 checks.
+- `demo-v2.py`: service lane (AMC, instalment, visit ticket, engineer visit with oil test).
+
+### Known gaps
+
+- The phone screen is a responsive page inside the app, not an offline app. It needs a signal on site. Photos are attached through the document's Files panel on the desktop form.
+- The customer's signature is a typed name, not a drawn signature.
+- Notifications are stored for the bell. The bell screen, e-mail and WhatsApp come in Phase 8.
+- Service vans are ordinary stores: create a store per van to track van stock.
+- The AMC value is billed per instalment. Visits beyond the plan (breakdowns) are raised as tickets and invoiced under the cover approval rule.

@@ -1006,6 +1006,7 @@ async function main() {
   console.log('Seed complete.');
   console.log('Login: admin@sumeshpetroleum.com / Admin@123');
   console.log('Login: rahul.sharma@sumeshpetroleum.com / Sales@123');
+  console.log('Login: vikram.patel@sumeshpetroleum.com / Service@123 (service engineer)');
   console.log('Portal: portal@gptl.example.com / Portal@123');
 }
 
@@ -1147,6 +1148,7 @@ async function seedV2(adminIdP: Promise<string>) {
 
   await seedPhase3(fg?.id ?? null);
   await seedPhase5();
+  await seedPhase6();
 }
 
 /** Phase 3 demo: bought-out components with reorder levels, a BOM for the 6000 LPH machine and opening stock. */
@@ -1209,4 +1211,29 @@ async function seedPhase5() {
   // rental fleet machines with no location are kept in the rental yard
   const yard = await prisma.warehouse.findFirst({ where: { kind: 'RENTAL_YARD' } });
   if (yard) await prisma.machine.updateMany({ where: { ownershipType: 'RENTAL_FLEET', warehouseId: null, status: 'AVAILABLE' }, data: { warehouseId: yard.id } });
+}
+
+/** Phase 6: a field service engineer for the mobile job screens. */
+async function seedPhase6() {
+  const role = await prisma.role.findUniqueOrThrow({ where: { code: 'SERVICE_ENGINEER' } });
+  const dept = await prisma.department.findFirst({ where: { code: 'SERVICE' } });
+  const emp = await prisma.employee.upsert({
+    where: { employeeCode: 'EMP-0003' },
+    update: {},
+    create: { employeeCode: 'EMP-0003', firstName: 'Vikram', lastName: 'Patel', email: 'vikram.patel@sumeshpetroleum.com', phone: '+91-9876543212', departmentId: dept?.id, designation: 'Service Engineer', joinDate: new Date('2022-04-01') },
+  });
+  const passwordHash = await bcrypt.hash('Service@123', 12);
+  const eng = await prisma.user.upsert({
+    where: { email: 'vikram.patel@sumeshpetroleum.com' },
+    update: { passwordHash, status: UserStatus.ACTIVE, roleId: role.id, employeeId: emp.id },
+    create: { email: 'vikram.patel@sumeshpetroleum.com', passwordHash, firstName: 'Vikram', lastName: 'Patel', phone: '+91-9876543212', status: UserStatus.ACTIVE, roleId: role.id, employeeId: emp.id, passwordChangedAt: new Date() },
+  });
+  for (const c of await prisma.company.findMany({ where: { isActive: true }, orderBy: { code: 'asc' } })) {
+    await prisma.userCompany.upsert({ where: { userId_companyId: { userId: eng.id, companyId: c.id } }, update: {}, create: { userId: eng.id, companyId: c.id, isDefault: c.id === 'co_sp_pvt' } });
+  }
+  await prisma.product.upsert({
+    where: { productCode: 'AMC-OFM' },
+    update: {},
+    create: { productCode: 'AMC-OFM', name: 'Annual maintenance contract — oil filtration machine', productType: 'SERVICE', uom: 'YEAR', hsnCode: '998719', gstRate: 18, sellingPrice: 60000, description: 'Preventive visits, labour and inspection (spares extra)' },
+  });
 }
