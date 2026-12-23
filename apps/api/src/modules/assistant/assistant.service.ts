@@ -12,6 +12,7 @@ import { FinanceService } from '../finance/finance.service.js';
 import { ServiceService } from '../service/service.service.js';
 import { EngageService } from '../engage/engage.service.js';
 import { claudeClient, claudeSettings, replyText } from '../../ai/providers/claude.provider.js';
+import { openAiChatCompletion, openAiSettings, type OpenAiChatMessage, type OpenAiToolDefinition } from '../../ai/providers/openai.provider.js';
 import { ASSISTANT_TOOLS, SYSTEM_PROMPT } from './assistant.tools.js';
 
 type Msg = Anthropic.Beta.BetaMessageParam;
@@ -20,6 +21,7 @@ type Block = Anthropic.Beta.BetaContentBlock;
 /** What an AiMessage row stores in `toolCalls`: the exact blocks to replay, or a draft proposal. */
 type Stored =
   | { kind: 'blocks'; replay: 'user' | 'assistant'; blocks: unknown[] }
+  | { kind: 'openai_msg'; message: OpenAiChatMessage }
   | { kind: 'proposal'; status: 'PROPOSED' | 'CREATED' | 'DISMISSED'; companyId: string; proposal: CleanProposal; totals: ReturnType<typeof proposalTotals>; partyName: string | null; docId?: string; docNo?: string };
 export type Step = { tool: string; ok: boolean; note: string };
 export type ProposalView = { id: string; type: string; label: string; partyName: string | null; summary: string; lines: number; totals: ReturnType<typeof proposalTotals>; status: string; docId?: string; docNo?: string; route?: string };
@@ -48,11 +50,16 @@ export class AssistantService {
   /** Tests swap in a fake client. */
   useClient(c: MessagesClient) { this.client = c; }
   private api(): MessagesClient { return (this.client ??= claudeClient() as unknown as MessagesClient); }
-  private enabled() { return this.client !== null || claudeSettings().enabled; }
+  private useClaude() { return this.client !== null || claudeSettings().enabled; }
+  private enabled() { return this.useClaude() || openAiSettings().enabled; }
 
   status(ctx: Ctx) {
-    const s = claudeSettings();
-    return { enabled: this.enabled(), model: s.model, canUse: this.allowed(ctx) };
+    const model = this.useClaude()
+      ? claudeSettings().model
+      : openAiSettings().enabled
+        ? openAiSettings().model
+        : claudeSettings().model;
+    return { enabled: this.enabled(), model, canUse: this.allowed(ctx) };
   }
 
   private allowed(ctx: Ctx) { return ctx.user.roleCode === 'SUPER_ADMIN' || ctx.user.permissions.includes('ai:view'); }
@@ -91,14 +98,19 @@ export class AssistantService {
     if (!this.allowed(ctx)) throw new BusinessError('Your role does not include the AI assistant (ai:view).');
     if (!this.enabled()) {
       await this.usage(ctx, null, { success: false, error: 'AI is off', metadata: { request: b.message } });
-      throw new BusinessError('The AI assistant is switched off. An administrator sets AI_ENABLED=true and ANTHROPIC_API_KEY on the API server.');
+      throw new BusinessError('The AI assistant is switched off. An administrator sets AI_ENABLED=true and ANTHROPIC_API_KEY or AI_API_KEY on the API server.');
     }
     const conv = b.conversationId
       ? await this.prisma.aiConversation.findFirst({ where: { id: b.conversationId, userId: ctx.user.id } })
       : await this.prisma.aiConversation.create({ data: { userId: ctx.user.id, module: 'assistant-v2', title: b.message.slice(0, 80) } });
     if (!conv) throw notFound('Conversation');
-    const messages = await this.history(conv.id);
     const userText = `[${ctx.company.code} · GSTIN ${ctx.company.gstin} · today ${todayIst()} · ${ctx.user.roleCode}]\n${b.message}`;
+
+    if (!this.useClaude()) {
+      return this.chatOpenAi(ctx, conv.id, b.message, userText);
+    }
+
+    const messages = await this.history(conv.id);
     const userBlocks = [{ type: 'text' as const, text: userText }];
     messages.push({ role: 'user', content: userBlocks });
     await this.store(conv.id, 'USER', b.message, { kind: 'blocks', replay: 'user', blocks: userBlocks });
@@ -157,6 +169,121 @@ export class AssistantService {
     return { conversationId: conv.id, reply, steps, proposals };
   }
 
+  private async chatOpenAi(ctx: Ctx, conversationId: string, rawMessage: string, userText: string) {
+    const cfg = openAiSettings();
+    const tools: OpenAiToolDefinition[] = ASSISTANT_TOOLS.map((t) => ({
+      type: 'function',
+      function: {
+        name: t.name,
+        description: t.description ?? '',
+        parameters: (t.input_schema ?? { type: 'object', properties: {} }) as Record<string, unknown>,
+      },
+    }));
+    const messages: OpenAiChatMessage[] = [
+      { role: 'system', content: SYSTEM_PROMPT },
+      ...(await this.openAiHistory(conversationId)),
+    ];
+    const userMsg: OpenAiChatMessage = { role: 'user', content: userText };
+    messages.push(userMsg);
+    await this.store(conversationId, 'USER', rawMessage, { kind: 'openai_msg', message: userMsg });
+
+    const steps: Step[] = [];
+    const proposals: ProposalView[] = [];
+    let reply = '';
+    for (let round = 0; round < MAX_ROUNDS; round++) {
+      const started = Date.now();
+      let res;
+      try {
+        res = await openAiChatCompletion({
+          apiKey: cfg.apiKey,
+          baseUrl: cfg.baseUrl,
+          model: cfg.model,
+          messages,
+          tools,
+          maxTokens: 4096,
+        });
+      } catch (e) {
+        const msg = (e as Error).message;
+        await this.usage(ctx, conversationId, { provider: 'openai', model: cfg.model, success: false, error: msg.slice(0, 500), metadata: { request: rawMessage, round } });
+        this.log.warn(`OpenAI-compatible AI call failed: ${msg}`);
+        throw new BusinessError(`The assistant could not reach AI: ${msg.slice(0, 200)}`);
+      }
+      const msg = res.choices?.[0]?.message;
+      const toolCalls = msg?.tool_calls ?? [];
+      const text = (msg?.content ?? '').trim();
+      await this.usage(ctx, conversationId, {
+        provider: 'openai',
+        model: res.model ?? cfg.model,
+        inputTokens: res.usage?.prompt_tokens,
+        outputTokens: res.usage?.completion_tokens,
+        metadata: {
+          request: round === 0 ? rawMessage : undefined,
+          round,
+          ms: Date.now() - started,
+          stopReason: res.choices?.[0]?.finish_reason ?? null,
+          toolCalls: toolCalls.map((t) => ({ name: t.function.name, arguments: t.function.arguments })),
+          response: cut(text, 4000),
+        } as Prisma.InputJsonValue,
+      });
+
+      const assistantMsg: OpenAiChatMessage = {
+        role: 'assistant',
+        content: msg?.content ?? (toolCalls.length ? null : ''),
+        ...(toolCalls.length ? { tool_calls: toolCalls } : {}),
+      };
+      messages.push(assistantMsg);
+      await this.store(conversationId, 'ASSISTANT', text, { kind: 'openai_msg', message: assistantMsg }, toolCalls.length ? undefined : steps);
+      if (!toolCalls.length) {
+        reply = text;
+        break;
+      }
+
+      for (const tc of toolCalls) {
+        let parsedArgs: Record<string, unknown> = {};
+        try {
+          parsedArgs = (JSON.parse(tc.function.arguments || '{}') ?? {}) as Record<string, unknown>;
+        } catch {
+          parsedArgs = {};
+        }
+        const r = await this.runTool(ctx, conversationId, tc.function.name, parsedArgs);
+        steps.push({ tool: tc.function.name, ok: r.ok, note: r.note });
+        if (r.proposal) proposals.push(r.proposal);
+        const toolMsg: OpenAiChatMessage = { role: 'tool', tool_call_id: tc.id, content: cut(r.content, MAX_RESULT) };
+        messages.push(toolMsg);
+        await this.store(conversationId, 'TOOL', tc.function.name, { kind: 'openai_msg', message: toolMsg });
+      }
+      if (round === MAX_ROUNDS - 1) reply = 'I stopped after several lookups without finishing. Ask me a narrower question.';
+    }
+    await this.prisma.aiConversation.update({ where: { id: conversationId }, data: { updatedAt: new Date() } });
+    return { conversationId, reply, steps, proposals };
+  }
+
+  private async openAiHistory(conversationId: string): Promise<OpenAiChatMessage[]> {
+    const rows = await this.prisma.aiMessage.findMany({ where: { conversationId }, orderBy: { createdAt: 'asc' }, select: { role: true, content: true, toolCalls: true } });
+    const out: OpenAiChatMessage[] = [];
+    for (const r of rows) {
+      const st = r.toolCalls as Stored | null;
+      if (st?.kind === 'openai_msg') {
+        out.push(st.message);
+      } else if (r.role === 'USER' && r.content.trim()) {
+        out.push({ role: 'user', content: r.content });
+      } else if (r.role === 'ASSISTANT' && r.content.trim()) {
+        out.push({ role: 'assistant', content: r.content });
+      }
+    }
+    const last = out[out.length - 1];
+    if (last?.role === 'assistant' && last.tool_calls?.length) {
+      for (const tc of last.tool_calls) {
+        out.push({ role: 'tool', tool_call_id: tc.id, content: 'Not run: the previous turn was interrupted.' });
+      }
+    }
+    const tail = out[out.length - 1];
+    if (tail?.role === 'user' || tail?.role === 'tool') {
+      out.push({ role: 'assistant', content: '(previous turn ended without a reply)' });
+    }
+    return out;
+  }
+
   private async history(conversationId: string): Promise<Msg[]> {
     const rows = await this.prisma.aiMessage.findMany({ where: { conversationId }, orderBy: { createdAt: 'asc' }, select: { toolCalls: true } });
     const out: Msg[] = [];
@@ -178,11 +305,13 @@ export class AssistantService {
     return this.prisma.aiMessage.create({ data: { conversationId, role, content, toolCalls: st as unknown as Prisma.InputJsonValue, citations: steps?.length ? (steps as unknown as Prisma.InputJsonValue) : undefined } });
   }
 
-  /** Every request to Claude, its response and every confirmation is logged with user and time. */
-  private usage(ctx: Ctx, conversationId: string | null, d: { success?: boolean; error?: string; model?: string; inputTokens?: number; outputTokens?: number; metadata?: Prisma.InputJsonValue; action?: string }) {
+  /** Every AI request, its response and every confirmation is logged with user and time. */
+  private usage(ctx: Ctx, conversationId: string | null, d: { provider?: 'anthropic' | 'openai'; success?: boolean; error?: string; model?: string; inputTokens?: number; outputTokens?: number; metadata?: Prisma.InputJsonValue; action?: string }) {
+    const provider = d.provider ?? (this.useClaude() ? 'anthropic' : openAiSettings().enabled ? 'openai' : 'anthropic');
+    const defaultModel = provider === 'openai' ? openAiSettings().model : claudeSettings().model;
     return this.prisma.aiUsageLog.create({
       data: {
-        userId: ctx.user.id, conversationId, action: d.action ?? 'assistant.chat', provider: 'anthropic', model: d.model ?? claudeSettings().model,
+        userId: ctx.user.id, conversationId, action: d.action ?? 'assistant.chat', provider, model: d.model ?? defaultModel,
         success: d.success ?? true, error: d.error, inputTokens: d.inputTokens, outputTokens: d.outputTokens,
         metadata: { companyId: ctx.companyId, ...((d.metadata as object) ?? {}) } as Prisma.InputJsonValue,
       },

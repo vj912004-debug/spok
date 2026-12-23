@@ -3,8 +3,8 @@
 import Link from 'next/link';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { useRouter } from 'next/navigation';
-import { AlertTriangle, Bell, CheckCheck, Info, Mail, MessageCircle, OctagonAlert } from 'lucide-react';
-import { api } from '@/lib/api';
+import { AlertTriangle, Bell, CheckCheck, ExternalLink, Info, Mail, MessageCircle, OctagonAlert, QrCode, RefreshCw, Send, Unplug } from 'lucide-react';
+import { api, apiDownload } from '@/lib/api';
 import { Btn, Field, SelectIn, TextArea, TextIn, dmy } from './kit';
 import { Modal } from './modal';
 import { toast } from './toast';
@@ -121,6 +121,7 @@ export function SendDocModal({ type, id, onClose }: { type: string; id: string; 
   const [cc, setCc] = useState('');
   const [subject, setSubject] = useState('');
   const [message, setMessage] = useState('');
+  const [attachPdf, setAttachPdf] = useState(true);
   const [confirm, setConfirm] = useState(false);
   const [busy, setBusy] = useState(false);
   useEffect(() => {
@@ -132,31 +133,71 @@ export function SendDocModal({ type, id, onClose }: { type: string; id: string; 
     setTo(c === 'EMAIL' ? info.email : info.phone);
     setMessage(c === 'EMAIL' ? info.emailMsg.body : info.whatsappMsg.body);
   };
-  const send = async () => {
-    if (!confirm) { setConfirm(true); return; }
+  const mode = info ? (channel === 'EMAIL' ? info.modes.email : info.modes.whatsapp) : '';
+  const isServerConfigured = (channel === 'EMAIL' && mode === 'smtp') || (channel === 'WHATSAPP' && mode === 'whatsapp');
+
+  const send = async (deliveryMethod: 'AUTO' | 'WA_WEB' | 'MAILTO' = 'AUTO') => {
+    if (deliveryMethod === 'AUTO' && !confirm) { setConfirm(true); return; }
     setBusy(true); setError('');
     try {
-      const r = await api<{ to: string[]; mode: string }>(`/send/${type}/${id}`, { method: 'POST', body: JSON.stringify({ channel, to, cc: channel === 'EMAIL' ? cc : undefined, subject, message }) });
-      toast.ok(`Sent to ${r.to.join(', ')}${r.mode === 'sandbox' ? ' (sandbox — nothing left the server)' : ''}`);
+      if (deliveryMethod !== 'AUTO' && attachPdf) {
+        await apiDownload(`/docs/${type}/${id}/pdf`).catch(() => undefined);
+      }
+      const r = await api<{ to: string[]; mode: string; waUrl?: string; mailtoUrl?: string }>(`/send/${type}/${id}`, {
+        method: 'POST',
+        body: JSON.stringify({ channel, to, cc: channel === 'EMAIL' ? cc : undefined, subject, message, attachPdf, deliveryMethod }),
+      });
+      if (r.waUrl) {
+        window.open(r.waUrl, '_blank', 'noopener');
+        toast.ok(`Opened WhatsApp for ${r.to.join(', ')}${attachPdf ? ' (PDF downloaded to attach)' : ''}`);
+      } else if (r.mailtoUrl) {
+        window.location.href = r.mailtoUrl;
+        toast.ok(`Opened email draft for ${r.to.join(', ')}${attachPdf ? ' (PDF downloaded to attach)' : ''}`);
+      } else {
+        toast.ok(`Sent to ${r.to.join(', ')}${r.mode === 'sandbox' ? ' (sandbox — nothing left the server)' : ''}`);
+      }
       onClose();
     } catch (e) { setError((e as Error).message); setConfirm(false); } finally { setBusy(false); }
   };
-  const mode = info ? (channel === 'EMAIL' ? info.modes.email : info.modes.whatsapp) : '';
+
   return (
     <Modal title="Send document" onClose={onClose} wide footer={<>
       <Btn kind="ghost" onClick={onClose}>Cancel</Btn>
-      <Btn kind="primary" onClick={() => void send()} disabled={!info || busy || !to.trim() || !message.trim()}>{confirm ? `Yes, send to ${to}` : 'Send…'}</Btn>
+      {channel === 'WHATSAPP' && !isServerConfigured ? (
+        <Btn kind="primary" onClick={() => void send('WA_WEB')} disabled={!info || busy || !to.trim() || !message.trim()}>
+          <ExternalLink className="h-3.5 w-3.5" />Send via WhatsApp Web
+        </Btn>
+      ) : null}
+      {channel === 'EMAIL' && !isServerConfigured ? (
+        <Btn kind="primary" onClick={() => void send('MAILTO')} disabled={!info || busy || !to.trim() || !message.trim()}>
+          <ExternalLink className="h-3.5 w-3.5" />Open in Email App
+        </Btn>
+      ) : null}
+      {isServerConfigured ? (
+        <Btn kind="primary" onClick={() => void send('AUTO')} disabled={!info || busy || !to.trim() || !message.trim()}>{confirm ? `Yes, send to ${to}` : 'Send…'}</Btn>
+      ) : (
+        <Btn kind="ghost" onClick={() => void send('AUTO')} disabled={!info || busy || !to.trim() || !message.trim()} title="Log as sandbox test without delivering">{confirm ? 'Confirm sandbox log' : 'Sandbox log'}</Btn>
+      )}
     </>}>
       {error ? <div className="mb-3 rounded border border-red-200 bg-red-50 px-3 py-2 text-sm text-red-700">{error}</div> : null}
       {info ? (
         <div className="space-y-3">
-          <div className="flex gap-2" role="radiogroup" aria-label="Channel">
+          <div className="flex flex-wrap items-center gap-2" role="radiogroup" aria-label="Channel">
             {(['EMAIL', 'WHATSAPP'] as const).map((c) => (
               <button key={c} type="button" role="radio" aria-checked={channel === c} onClick={() => pick(c)} className={`flex items-center gap-1.5 rounded border px-3 py-1.5 text-xs ${channel === c ? 'border-[var(--navy)] bg-blue-50 font-medium text-[var(--navy)]' : 'border-[var(--border)]'}`}>
                 {c === 'EMAIL' ? <Mail className="h-3.5 w-3.5" /> : <MessageCircle className="h-3.5 w-3.5" />}{c === 'EMAIL' ? 'E-mail' : 'WhatsApp'}
               </button>
             ))}
-            {mode === 'sandbox' ? <span className="ml-auto self-center rounded bg-amber-50 px-2 py-0.5 text-[11px] text-amber-800">Sandbox: logged, not delivered</span> : null}
+            {isServerConfigured ? (
+              <span className="ml-auto rounded bg-emerald-50 px-2 py-0.5 text-[11px] font-medium text-emerald-700">
+                {channel === 'EMAIL' ? 'SMTP connected · auto-attaches PDF' : 'WhatsApp Cloud API connected · auto-attaches PDF'}
+              </span>
+            ) : (
+              <span className="ml-auto flex items-center gap-2 rounded bg-amber-50 px-2 py-0.5 text-[11px] text-amber-800">
+                <span>{channel === 'EMAIL' ? 'SMTP not configured' : 'Cloud API not configured'}</span>
+                <Link href="/integrations" onClick={onClose} className="font-medium underline">Configure →</Link>
+              </span>
+            )}
           </div>
           {info.contacts.length ? (
             <Field label="Contact">
@@ -170,7 +211,10 @@ export function SendDocModal({ type, id, onClose }: { type: string; id: string; 
             <Field label="Subject"><TextIn value={subject} onChange={(e) => setSubject(e.target.value)} /></Field>
           </> : null}
           <Field label="Message" required><TextArea rows={6} value={message} onChange={(e) => { setMessage(e.target.value); setConfirm(false); }} /></Field>
-          <p className="text-xs text-[var(--ink-muted)]">The PDF is attached. The send is recorded on the document and in the audit log.</p>
+          <label className="flex items-center gap-2 text-xs text-[var(--ink-muted)]">
+            <input type="checkbox" checked={attachPdf} onChange={(e) => setAttachPdf(e.target.checked)} />
+            {isServerConfigured ? 'Attach document PDF automatically' : 'Download PDF automatically so you can attach it'}
+          </label>
           {info.history.length ? (
             <div>
               <div className="mb-1 text-[11px] uppercase tracking-wide text-[var(--ink-muted)]">Sent before</div>
@@ -239,5 +283,400 @@ export function MonthlyBars({ months }: { months: Month[] }) {
         </div>
       )}
     </div>
+  );
+}
+
+type QrResp = {
+  channel: string;
+  connected: boolean;
+  state?: 'disconnected' | 'connecting' | 'qr' | 'connected';
+  targetUrl?: string;
+  qrDataUrl: string | null;
+  phone?: string | null;
+  name?: string | null;
+  error?: string | null;
+  caption: string;
+};
+
+type WaLiveStatus = {
+  state: 'disconnected' | 'connecting' | 'qr' | 'connected';
+  connected: boolean;
+  qrDataUrl: string | null;
+  phone: string | null;
+  name: string | null;
+  error: string | null;
+};
+
+type PublicIntegrationCfg = {
+  smtp: { configured: boolean; host: string; port: number; secure: boolean; user: string; from: string; hasPass: boolean };
+  whatsapp: { configured: boolean; cloudApiConfigured: boolean; mode: 'cloud_api' | 'web' | 'none'; apiUrl: string; phoneNumberId: string; hasToken: boolean; businessPhone: string };
+};
+
+const EMAIL_PRESETS = [
+  { label: 'Gmail', host: 'smtp.gmail.com', port: '465', secure: true },
+  { label: 'Zoho Mail', host: 'smtp.zoho.in', port: '465', secure: true },
+  { label: 'Microsoft 365', host: 'smtp.office365.com', port: '587', secure: false },
+];
+
+/** Dashboard modal to link WhatsApp directly by scanning a real Linked Devices QR (or Cloud API), or connect SMTP Email. */
+export function ConnectChannelModal({
+  channel,
+  canEdit,
+  onClose,
+  onChanged,
+}: {
+  channel: 'WHATSAPP' | 'EMAIL';
+  canEdit: boolean;
+  onClose: () => void;
+  onChanged: () => void;
+}) {
+  const [qr, setQr] = useState<QrResp | null>(null);
+  const [waLive, setWaLive] = useState<WaLiveStatus | null>(null);
+  const [waMode, setWaMode] = useState<'qr' | 'cloud'>('qr');
+  const [wa, setWa] = useState({ apiUrl: 'https://graph.facebook.com/v20.0', phoneNumberId: '', apiToken: '', hasToken: false, cloudConfigured: false });
+  const [smtp, setSmtp] = useState({ host: '', port: '587', secure: false, user: '', pass: '', from: '', hasPass: false, connected: false });
+  const [testTo, setTestTo] = useState('');
+  const [busy, setBusy] = useState('');
+  const [error, setError] = useState('');
+  const onChangedRef = useRef(onChanged);
+  useEffect(() => { onChangedRef.current = onChanged; }, [onChanged]);
+
+  const loadEmail = useCallback(async (emailOverride?: string) => {
+    try {
+      const qrPath = `/integrations/connection-qr?channel=email${emailOverride ? `&email=${encodeURIComponent(emailOverride)}` : ''}`;
+      const [qrRes, cfgRes] = await Promise.all([
+        api<QrResp>(qrPath),
+        canEdit ? api<PublicIntegrationCfg>('/integrations/config').catch(() => null) : Promise.resolve(null),
+      ]);
+      setQr(qrRes);
+      if (cfgRes) {
+        setSmtp((p) => ({
+          ...p,
+          host: cfgRes.smtp.host,
+          port: String(cfgRes.smtp.port || 587),
+          secure: cfgRes.smtp.secure,
+          user: cfgRes.smtp.user,
+          from: cfgRes.smtp.from,
+          hasPass: cfgRes.smtp.hasPass,
+          connected: cfgRes.smtp.configured,
+          pass: '',
+        }));
+      }
+    } catch (e) {
+      setError((e as Error).message);
+    }
+  }, [canEdit]);
+
+  useEffect(() => {
+    let live = true;
+    if (channel === 'EMAIL') {
+      Promise.all([
+        api<QrResp>('/integrations/connection-qr?channel=email'),
+        canEdit ? api<PublicIntegrationCfg>('/integrations/config').catch(() => null) : Promise.resolve(null),
+      ])
+        .then(([qrRes, cfgRes]) => {
+          if (!live) return;
+          setQr(qrRes);
+          if (cfgRes) {
+            setSmtp((p) => ({
+              ...p,
+              host: cfgRes.smtp.host,
+              port: String(cfgRes.smtp.port || 587),
+              secure: cfgRes.smtp.secure,
+              user: cfgRes.smtp.user,
+              from: cfgRes.smtp.from,
+              hasPass: cfgRes.smtp.hasPass,
+              connected: cfgRes.smtp.configured,
+              pass: '',
+            }));
+          }
+        })
+        .catch((e) => { if (live) setError((e as Error).message); });
+      return () => { live = false; };
+    }
+
+    // WhatsApp: load current status + Cloud API config, and auto-start QR pairing if disconnected
+    Promise.all([
+      api<WaLiveStatus>('/integrations/whatsapp/status'),
+      canEdit ? api<PublicIntegrationCfg>('/integrations/config').catch(() => null) : Promise.resolve(null),
+    ])
+      .then(async ([st, cfgRes]) => {
+        if (!live) return;
+        setWaLive(st);
+        if (cfgRes) {
+          setWa({
+            apiUrl: cfgRes.whatsapp.apiUrl || 'https://graph.facebook.com/v20.0',
+            phoneNumberId: cfgRes.whatsapp.phoneNumberId,
+            hasToken: cfgRes.whatsapp.hasToken,
+            cloudConfigured: cfgRes.whatsapp.cloudApiConfigured,
+            apiToken: '',
+          });
+          if (cfgRes.whatsapp.cloudApiConfigured && !st.connected) setWaMode('cloud');
+        }
+        if (!st.connected && canEdit && !(cfgRes?.whatsapp.cloudApiConfigured)) {
+          const started = await api<WaLiveStatus>('/integrations/whatsapp/connect', { method: 'POST', body: '{}' }).catch(() => null);
+          if (live && started) setWaLive(started);
+        }
+      })
+      .catch((e) => { if (live) setError((e as Error).message); });
+
+    return () => { live = false; };
+  }, [channel, canEdit]);
+
+  // Poll WhatsApp session status every 2 seconds while waiting for QR scan
+  useEffect(() => {
+    if (channel !== 'WHATSAPP' || waMode !== 'qr' || waLive?.connected) return;
+    const t = setInterval(() => {
+      api<WaLiveStatus>('/integrations/whatsapp/status')
+        .then((st) => {
+          setWaLive((prev) => {
+            if (!prev?.connected && st.connected) {
+              toast.ok(`WhatsApp connected${st.phone ? ` (${st.phone})` : ''}`);
+              onChangedRef.current();
+            }
+            return st;
+          });
+        })
+        .catch(() => undefined);
+    }, 2000);
+    return () => clearInterval(t);
+  }, [channel, waMode, waLive?.connected]);
+
+  const refreshQr = async () => {
+    setBusy('qr'); setError('');
+    try {
+      if (channel === 'WHATSAPP') {
+        const st = await api<WaLiveStatus>('/integrations/whatsapp/connect', { method: 'POST', body: JSON.stringify({ refresh: true }) });
+        setWaLive(st);
+      } else {
+        setQr(await api<QrResp>(`/integrations/connection-qr?channel=email${(smtp.from || smtp.user) ? `&email=${encodeURIComponent(smtp.from || smtp.user)}` : ''}`));
+      }
+    } catch (e) { setError((e as Error).message); } finally { setBusy(''); }
+  };
+
+  const saveWhatsappCloud = async () => {
+    setBusy('save'); setError('');
+    try {
+      await api('/integrations/config', {
+        method: 'PUT',
+        body: JSON.stringify({
+          whatsapp: { apiUrl: wa.apiUrl, phoneNumberId: wa.phoneNumberId, ...(wa.apiToken ? { apiToken: wa.apiToken } : {}) },
+        }),
+      });
+      toast.ok('WhatsApp Cloud API connected');
+      setWa((p) => ({ ...p, cloudConfigured: Boolean(p.phoneNumberId && (p.apiToken || p.hasToken)) }));
+      onChanged();
+    } catch (e) { setError((e as Error).message); } finally { setBusy(''); }
+  };
+
+  const saveEmail = async () => {
+    setBusy('save'); setError('');
+    try {
+      await api('/integrations/config', {
+        method: 'PUT',
+        body: JSON.stringify({
+          smtp: { host: smtp.host, port: Number(smtp.port) || 587, secure: smtp.secure, user: smtp.user, from: smtp.from || smtp.user, ...(smtp.pass ? { pass: smtp.pass } : {}) },
+        }),
+      });
+      toast.ok('Email (SMTP) connected');
+      await loadEmail(smtp.from || smtp.user);
+      onChanged();
+    } catch (e) { setError((e as Error).message); } finally { setBusy(''); }
+  };
+
+  const disconnect = async () => {
+    setBusy('disconnect'); setError('');
+    try {
+      await api('/integrations/disconnect', { method: 'POST', body: JSON.stringify({ channel: channel === 'WHATSAPP' ? 'whatsapp' : 'smtp' }) });
+      toast.ok(`${channel === 'WHATSAPP' ? 'WhatsApp' : 'Email'} disconnected`);
+      if (channel === 'WHATSAPP') {
+        setWaLive({ state: 'disconnected', connected: false, qrDataUrl: null, phone: null, name: null, error: null });
+        setWa((p) => ({ ...p, phoneNumberId: '', apiToken: '', hasToken: false, cloudConfigured: false }));
+      } else {
+        await loadEmail();
+      }
+      onChanged();
+    } catch (e) { setError((e as Error).message); } finally { setBusy(''); }
+  };
+
+  const sendTest = async () => {
+    setBusy('test'); setError('');
+    try {
+      if (channel === 'EMAIL') {
+        await api('/integrations/test-email', { method: 'POST', body: JSON.stringify({ to: testTo }) });
+        toast.ok(`Test email sent${testTo ? ` to ${testTo}` : ''}`);
+      } else {
+        await api('/integrations/test-whatsapp', { method: 'POST', body: JSON.stringify({ to: testTo }) });
+        toast.ok(`Test WhatsApp message sent to ${testTo}`);
+      }
+    } catch (e) { setError((e as Error).message); } finally { setBusy(''); }
+  };
+
+  const isConnected = channel === 'WHATSAPP' ? Boolean(waLive?.connected || wa.cloudConfigured) : Boolean(qr?.connected ?? smtp.connected);
+
+  return (
+    <Modal
+      title={`${channel === 'WHATSAPP' ? 'WhatsApp' : 'Email (SMTP)'} Connection — ${isConnected ? 'Connected' : 'Not connected'}`}
+      onClose={onClose}
+      wide
+      footer={<>
+        {canEdit && isConnected ? (
+          <Btn kind="danger" disabled={!!busy} onClick={() => void disconnect()}><Unplug className="h-3.5 w-3.5" />Disconnect</Btn>
+        ) : null}
+        <Btn kind="ghost" onClick={onClose}>Close</Btn>
+        {canEdit && (channel === 'EMAIL' || waMode === 'cloud') ? (
+          <Btn kind="primary" disabled={!!busy} onClick={() => void (channel === 'WHATSAPP' ? saveWhatsappCloud() : saveEmail())}>
+            {busy === 'save' ? 'Connecting…' : 'Save & Connect'}
+          </Btn>
+        ) : null}
+      </>}
+    >
+      {error ? <div className="mb-3 rounded border border-red-200 bg-red-50 px-3 py-2 text-sm text-red-700">{error}</div> : null}
+
+      {channel === 'WHATSAPP' ? (
+        <div className="space-y-4">
+          {canEdit ? (
+            <div className="flex gap-2">
+              <button type="button" onClick={() => setWaMode('qr')} className={`rounded border px-3 py-1.5 text-xs ${waMode === 'qr' ? 'border-[var(--navy)] bg-blue-50 font-medium text-[var(--navy)]' : 'border-[var(--border)]'}`}>
+                Link by QR Code (WhatsApp Linked Devices)
+              </button>
+              <button type="button" onClick={() => setWaMode('cloud')} className={`rounded border px-3 py-1.5 text-xs ${waMode === 'cloud' ? 'border-[var(--navy)] bg-blue-50 font-medium text-[var(--navy)]' : 'border-[var(--border)]'}`}>
+                Meta Cloud API (Official)
+              </button>
+            </div>
+          ) : null}
+
+          {waMode === 'qr' ? (
+            <div className="grid gap-4 md:grid-cols-[230px_1fr]">
+              <div className="flex flex-col items-center rounded-md border border-[var(--border)] bg-[var(--surface)] p-3 text-center">
+                <div className="mb-1.5 flex items-center gap-1 text-xs font-semibold text-[var(--ink)]">
+                  <QrCode className="h-3.5 w-3.5" />WhatsApp Link QR
+                </div>
+                {waLive?.connected ? (
+                  <div className="flex h-48 w-48 flex-col items-center justify-center rounded border border-emerald-200 bg-emerald-50 p-3 text-emerald-800">
+                    <MessageCircle className="mb-2 h-8 w-8 text-emerald-600" />
+                    <div className="text-sm font-semibold">Connected</div>
+                    {waLive.phone ? <div className="mt-1 font-mono text-xs">{waLive.phone}</div> : null}
+                    {waLive.name ? <div className="text-xs">{waLive.name}</div> : null}
+                  </div>
+                ) : waLive?.qrDataUrl ? (
+                  // eslint-disable-next-line @next/next/no-img-element
+                  <img src={waLive.qrDataUrl} alt="WhatsApp Linked Devices QR" className="h-48 w-48 rounded border border-[var(--border)] bg-white p-1" />
+                ) : (
+                  <div className="flex h-48 w-48 flex-col items-center justify-center rounded border border-[var(--border)] bg-white p-3 text-xs text-[var(--ink-muted)]">
+                    {waLive?.state === 'connecting' ? 'Connecting to WhatsApp…' : 'QR not ready yet'}
+                  </div>
+                )}
+                {!waLive?.connected && canEdit ? (
+                  <div className="mt-2">
+                    <Btn size="xs" kind="secondary" disabled={busy === 'qr'} onClick={() => void refreshQr()}>
+                      <RefreshCw className="h-3 w-3" />{busy === 'qr' ? 'Generating…' : 'Refresh QR'}
+                    </Btn>
+                  </div>
+                ) : null}
+              </div>
+
+              <div className="space-y-3">
+                {waLive?.connected ? (
+                  <>
+                    <div className="rounded border border-emerald-200 bg-emerald-50 px-3 py-2 text-xs text-emerald-800">
+                      Your WhatsApp device is linked{waLive.phone ? ` (${waLive.phone})` : ''}. Quotations, invoices, and PDFs sent from any document will deliver automatically through this WhatsApp account.
+                    </div>
+                    <div className="flex flex-wrap items-end gap-2">
+                      <div className="flex-1"><Field label="Test recipient mobile"><TextIn value={testTo} onChange={(e) => setTestTo(e.target.value)} placeholder="98250 12345" /></Field></div>
+                      <Btn size="sm" kind="secondary" disabled={!!busy || !testTo.trim()} onClick={() => void sendTest()}><Send className="h-3.5 w-3.5" />Send test message</Btn>
+                    </div>
+                  </>
+                ) : (
+                  <>
+                    <div className="text-sm font-medium text-[var(--ink)]">How to connect WhatsApp:</div>
+                    <ol className="list-decimal space-y-1.5 pl-4 text-xs text-[var(--ink-muted)]">
+                      <li>Open <b>WhatsApp</b> on your phone.</li>
+                      <li>Tap <b>Settings</b> (iPhone) or <b>Menu (⋮)</b> (Android) → <b>Linked Devices</b>.</li>
+                      <li>Tap <b>Link a Device</b> and scan the QR code on the left.</li>
+                    </ol>
+                    {waLive?.error ? <div className="rounded border border-amber-200 bg-amber-50 px-3 py-2 text-xs text-amber-800">{waLive.error}</div> : null}
+                    <p className="text-[11px] text-[var(--ink-muted)]">This page updates automatically as soon as you scan the QR code on your phone.</p>
+                  </>
+                )}
+              </div>
+            </div>
+          ) : (
+            <div className="space-y-3">
+              <div className="grid gap-3 sm:grid-cols-2">
+                <Field label="Phone Number ID"><TextIn value={wa.phoneNumberId} onChange={(e) => setWa({ ...wa, phoneNumberId: e.target.value })} placeholder="109876543210123" /></Field>
+                <Field label="Graph API URL"><TextIn value={wa.apiUrl} onChange={(e) => setWa({ ...wa, apiUrl: e.target.value })} /></Field>
+                <Field label={wa.hasToken ? 'Access Token (saved — enter to replace)' : 'Permanent Access Token'} span={2}>
+                  <TextIn type="password" value={wa.apiToken} onChange={(e) => setWa({ ...wa, apiToken: e.target.value })} placeholder={wa.hasToken ? '••••••••' : 'EAAG...'} />
+                </Field>
+              </div>
+              {wa.cloudConfigured ? (
+                <div className="flex flex-wrap items-end gap-2 border-t border-[var(--border)] pt-3">
+                  <div className="flex-1"><Field label="Test WhatsApp number"><TextIn value={testTo} onChange={(e) => setTestTo(e.target.value)} placeholder="98250 12345" /></Field></div>
+                  <Btn size="sm" kind="secondary" disabled={!!busy || !testTo.trim()} onClick={() => void sendTest()}><Send className="h-3.5 w-3.5" />Test message</Btn>
+                </div>
+              ) : null}
+            </div>
+          )}
+        </div>
+      ) : (
+        <div className="grid gap-4 md:grid-cols-[220px_1fr]">
+          <div className="flex flex-col items-center rounded-md border border-[var(--border)] bg-[var(--surface)] p-3 text-center">
+            <div className="mb-1.5 flex items-center gap-1 text-xs font-semibold text-[var(--ink)]">
+              <QrCode className="h-3.5 w-3.5" />Email Test QR
+            </div>
+            {qr?.qrDataUrl ? (
+              // eslint-disable-next-line @next/next/no-img-element
+              <img src={qr.qrDataUrl} alt="Email connection QR" className="h-44 w-44 rounded border border-[var(--border)] bg-white p-1" />
+            ) : (
+              <div className="flex h-44 w-44 items-center justify-center rounded border border-[var(--border)] bg-white text-xs text-[var(--ink-muted)]">Generating QR…</div>
+            )}
+            <p className="mt-2 text-[11px] text-[var(--ink-muted)]">{qr?.caption ?? 'Loading…'}</p>
+            <div className="mt-2 flex gap-1.5">
+              <Btn size="xs" kind="ghost" disabled={busy === 'qr'} onClick={() => void refreshQr()}><RefreshCw className="h-3 w-3" />Refresh QR</Btn>
+              {qr?.targetUrl ? (
+                <a href={qr.targetUrl} target="_blank" rel="noopener noreferrer">
+                  <Btn size="xs" kind="secondary"><ExternalLink className="h-3 w-3" />Open</Btn>
+                </a>
+              ) : null}
+            </div>
+          </div>
+
+          <div className="space-y-3">
+            {!canEdit ? (
+              <p className="text-sm text-[var(--ink-muted)]">Only users with Settings edit permission can modify SMTP credentials.</p>
+            ) : (
+              <>
+                <div className="flex flex-wrap items-center gap-1.5">
+                  <span className="text-[11px] text-[var(--ink-muted)]">Quick presets:</span>
+                  {EMAIL_PRESETS.map((pr) => (
+                    <Btn key={pr.label} size="xs" kind="ghost" onClick={() => setSmtp((p) => ({ ...p, host: pr.host, port: pr.port, secure: pr.secure }))}>{pr.label}</Btn>
+                  ))}
+                </div>
+                <div className="grid gap-3 sm:grid-cols-2">
+                  <Field label="SMTP host" required><TextIn value={smtp.host} onChange={(e) => setSmtp({ ...smtp, host: e.target.value })} placeholder="smtp.gmail.com" /></Field>
+                  <Field label="Port" required><TextIn value={smtp.port} onChange={(e) => setSmtp({ ...smtp, port: e.target.value.replace(/\D/g, '') })} placeholder="587" /></Field>
+                  <Field label="Username / email"><TextIn value={smtp.user} onChange={(e) => setSmtp({ ...smtp, user: e.target.value })} placeholder="billing@sumesh.in" /></Field>
+                  <Field label={smtp.hasPass ? 'Password / App password (saved)' : 'Password / App password'}>
+                    <TextIn type="password" value={smtp.pass} onChange={(e) => setSmtp({ ...smtp, pass: e.target.value })} placeholder={smtp.hasPass ? '••••••••' : 'App password'} />
+                  </Field>
+                  <Field label="From display / address" span={2}><TextIn value={smtp.from} onChange={(e) => setSmtp({ ...smtp, from: e.target.value })} placeholder="Sumesh Petroleum Pvt. Ltd. <billing@sumesh.in>" /></Field>
+                  <label className="flex items-center gap-2 text-xs text-[var(--ink-muted)] sm:col-span-2">
+                    <input type="checkbox" checked={smtp.secure} onChange={(e) => setSmtp({ ...smtp, secure: e.target.checked })} />
+                    Use implicit SSL/TLS (port 465)
+                  </label>
+                </div>
+                {smtp.connected ? (
+                  <div className="flex flex-wrap items-end gap-2 border-t border-[var(--border)] pt-3">
+                    <div className="flex-1"><Field label="Test recipient email"><TextIn value={testTo} onChange={(e) => setTestTo(e.target.value)} placeholder="Leave blank to send to your login email" /></Field></div>
+                    <Btn size="sm" kind="secondary" disabled={!!busy} onClick={() => void sendTest()}><Send className="h-3.5 w-3.5" />Send test email</Btn>
+                  </div>
+                ) : null}
+              </>
+            )}
+          </div>
+        </div>
+      )}
+    </Modal>
   );
 }

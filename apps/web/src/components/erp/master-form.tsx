@@ -3,7 +3,7 @@
 import Link from 'next/link';
 import { useCallback, useEffect, useState } from 'react';
 import { useRouter } from 'next/navigation';
-import { AlertTriangle, Ban, CheckCircle2, Plus, Save } from 'lucide-react';
+import { AlertTriangle, ArrowLeft, Ban, CheckCircle2, Plus, Save, Search } from 'lucide-react';
 import { MASTERS, GST_STATES, validateGstin, type MasterField } from '@sumesh/domain';
 import { api } from '@/lib/api';
 import { useCompany } from '@/lib/company';
@@ -18,6 +18,28 @@ const STATE_OPTIONS = Object.entries(GST_STATES).map(([code, name]) => ({ value:
 const s = (v: unknown) => (v === null || v === undefined ? '' : String(v));
 type Rec = Record<string, unknown> & { id?: string };
 type Dup = { id: string; code: string; name: string; gstin: string | null; sameGstin: boolean };
+export type GstinLookupDto = {
+  valid: boolean;
+  gstin?: string;
+  pan?: string;
+  stateCode?: string;
+  stateName?: string;
+  source?: string;
+  legalName?: string;
+  tradeName?: string;
+  companyName?: string;
+  status?: string;
+  taxpayerType?: string;
+  constitution?: string;
+  address?: string;
+  city?: string;
+  state?: string;
+  pincode?: string;
+  liveConfigured?: boolean;
+  liveError?: string;
+  note?: string;
+  error?: string;
+};
 
 /** Create / edit any master, with GSTIN check, duplicate warning, and customer sites + contacts. */
 export function MasterForm({ entity, id }: { entity: string; id: string | null }) {
@@ -29,6 +51,8 @@ export function MasterForm({ entity, id }: { entity: string; id: string | null }
   const [errors, setErrors] = useState<Record<string, string>>({});
   const [error, setError] = useState('');
   const [dups, setDups] = useState<Dup[]>([]);
+  const [gstInfo, setGstInfo] = useState<GstinLookupDto | null>(null);
+  const [gstBusy, setGstBusy] = useState(false);
   const [busy, setBusy] = useState(false);
   const isNew = !id;
   const editable = isNew ? can(`${def.module}:create`) : can(`${def.module}:edit`);
@@ -41,6 +65,47 @@ export function MasterForm({ entity, id }: { entity: string; id: string | null }
     } catch (e) { setError((e as Error).message); }
   }, [entity, id]);
   useEffect(() => { void load(); }, [load]);
+
+  const fetchGstDetails = useCallback(async (rawGstin: string, overwrite = false) => {
+    const up = rawGstin.trim().toUpperCase();
+    if (up.length !== 15 || !validateGstin(up).valid) return;
+    setGstBusy(true);
+    try {
+      const res = await api<GstinLookupDto>(`/gstin/${encodeURIComponent(up)}`);
+      setGstInfo(res);
+      if (!res.valid) return;
+      setRec((r) => {
+        if (s(r.gstin).toUpperCase() !== up) return r;
+        const n = { ...r };
+        const fill = (key: string, val?: string) => {
+          if (!val) return;
+          if (overwrite || !s(n[key]).trim()) n[key] = val;
+        };
+        const st = res.state || res.stateName;
+        fill('companyName', res.companyName || res.legalName);
+        if (entity === 'customers') {
+          fill('pan', res.pan);
+          fill('billingAddress', res.address);
+          fill('billingCity', res.city);
+          fill('billingState', st);
+          fill('billingPincode', res.pincode);
+        } else if (entity === 'vendors') {
+          fill('address', res.address);
+          fill('city', res.city);
+          fill('state', st);
+          fill('pincode', res.pincode);
+        }
+        return n;
+      });
+      if (overwrite) {
+        toast.ok(res.companyName ? `Fetched: ${res.companyName}` : `Verified GSTIN (${res.stateName})`);
+      }
+    } catch (e) {
+      if (overwrite) toast.error((e as Error).message);
+    } finally {
+      setGstBusy(false);
+    }
+  }, [entity]);
 
   // duplicate warning while typing a new customer / vendor
   useEffect(() => {
@@ -55,13 +120,23 @@ export function MasterForm({ entity, id }: { entity: string; id: string | null }
   const set = (k: string, v: unknown) => {
     setRec((r) => {
       const n = { ...r, [k]: v };
-      if (k === 'gstin' && typeof v === 'string' && v.length === 15 && validateGstin(v).valid) {
-        const st = GST_STATES[v.slice(0, 2)];
-        if (entity === 'customers') { if (!n.pan) n.pan = v.slice(2, 12); if (!n.billingState && st) n.billingState = st; }
-        if (entity === 'vendors' && !n.state && st) n.state = st;
+      if (k === 'gstin' && typeof v === 'string') {
+        const up = v.trim().toUpperCase();
+        if (up.length !== 15) setGstInfo(null);
+        if (up.length === 15 && validateGstin(up).valid) {
+          const st = GST_STATES[up.slice(0, 2)];
+          if (entity === 'customers') { if (!n.pan) n.pan = up.slice(2, 12); if (!n.billingState && st) n.billingState = st; }
+          if (entity === 'vendors' && !n.state && st) n.state = st;
+        }
       }
       return n;
     });
+    if (k === 'gstin' && typeof v === 'string') {
+      const up = v.trim().toUpperCase();
+      if (up.length === 15 && validateGstin(up).valid && isNew) {
+        void fetchGstDetails(up, false);
+      }
+    }
     setErrors((e) => ({ ...e, [k]: '' }));
   };
 
@@ -76,8 +151,7 @@ export function MasterForm({ entity, id }: { entity: string; id: string | null }
         ? await api<Rec>(`/masters/${entity}${dups.length && !dups.some((d) => d.sameGstin) ? '?allowDuplicate=true' : ''}`, { method: 'POST', body: JSON.stringify(body) })
         : await api<Rec>(`/masters/${entity}/${id}`, { method: 'PUT', body: JSON.stringify(body) });
       toast.ok(`${def.label} ${s(r[def.codeField])} saved`);
-      if (isNew) router.replace(`${def.route}/${r.id}`);
-      else await load();
+      router.push(def.route);
     } catch (e) {
       const err = e as Error & { data?: { fieldErrors?: Record<string, string> } };
       setErrors(err.data?.fieldErrors ?? {}); setError(err.message);
@@ -103,6 +177,7 @@ export function MasterForm({ entity, id }: { entity: string; id: string | null }
           {entity === 'machines' && id ? <Link href={`/machines/${id}`} className="text-xs text-[var(--navy)] hover:underline">Machine record →</Link> : null}
           {!isNew && editable ? <Btn kind="ghost" onClick={toggleActive}>{inactive ? <><CheckCircle2 className="h-3.5 w-3.5" />Activate</> : <><Ban className="h-3.5 w-3.5" />{entity === 'machines' ? 'Retire' : 'Deactivate'}</>}</Btn> : null}
           {editable ? <Btn kind="primary" hint="F2" disabled={busy} onClick={() => void save()}><Save className="h-3.5 w-3.5" />Save</Btn> : null}
+          <Btn kind="ghost" hint="Esc" onClick={() => router.push(def.route)}><ArrowLeft className="h-3.5 w-3.5" />Exit</Btn>
         </>} />
       <div className="space-y-3 p-4">
         <ErrorNote>{error}</ErrorNote>
@@ -116,7 +191,18 @@ export function MasterForm({ entity, id }: { entity: string; id: string | null }
           <Panel key={g} title={g}>
             <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-4">
               {def.fields.filter((f) => (f.group ?? 'Details') === g).map((f) => (
-                <MasterInput key={f.key} f={f} value={rec[f.key]} error={errors[f.key]} disabled={!editable || !!f.readOnly} onChange={(v) => set(f.key, v)} isNew={isNew} />
+                <MasterInput
+                  key={f.key}
+                  f={f}
+                  value={rec[f.key]}
+                  error={errors[f.key]}
+                  disabled={!editable || !!f.readOnly}
+                  onChange={(v) => set(f.key, v)}
+                  isNew={isNew}
+                  gstInfo={f.kind === 'gstin' ? gstInfo : undefined}
+                  gstBusy={f.kind === 'gstin' ? gstBusy : undefined}
+                  onFetchGst={f.kind === 'gstin' ? () => void fetchGstDetails(s(rec.gstin), true) : undefined}
+                />
               ))}
             </div>
           </Panel>
@@ -128,7 +214,7 @@ export function MasterForm({ entity, id }: { entity: string; id: string | null }
   );
 }
 
-function MasterInput({ f, value, error, disabled, onChange, isNew }: { f: MasterField; value: unknown; error?: string; disabled: boolean; onChange: (v: unknown) => void; isNew: boolean }) {
+function MasterInput({ f, value, error, disabled, onChange, isNew, gstInfo, gstBusy, onFetchGst }: { f: MasterField; value: unknown; error?: string; disabled: boolean; onChange: (v: unknown) => void; isNew: boolean; gstInfo?: GstinLookupDto | null; gstBusy?: boolean; onFetchGst?: () => void }) {
   const span = f.kind === 'textarea' ? 2 : 1;
   const p = { label: f.label, required: f.required, error, help: f.help, span };
   switch (f.kind) {
@@ -142,8 +228,20 @@ function MasterInput({ f, value, error, disabled, onChange, isNew }: { f: Master
     case 'gstin': {
       const v = s(value).toUpperCase();
       const chk = v.length === 15 ? validateGstin(v) : null;
-      return <Field {...p} help={chk ? (chk.valid ? `✓ ${GST_STATES[v.slice(0, 2)]}` : chk.error) : f.help} error={error}>
-        <TextIn value={v} maxLength={15} disabled={disabled} onChange={(e) => onChange(e.target.value.toUpperCase().replace(/\s/g, ''))} className="font-mono uppercase" error={!!error || (chk ? !chk.valid : false)} />
+      const statusText = gstInfo?.valid
+        ? [gstInfo.status, gstInfo.constitution, gstInfo.stateName].filter(Boolean).join(' · ')
+        : chk
+          ? (chk.valid ? `✓ ${GST_STATES[v.slice(0, 2)]}` : chk.error)
+          : f.help;
+      return <Field {...p} help={statusText} error={error}>
+        <div className="flex gap-1.5">
+          <TextIn value={v} maxLength={15} disabled={disabled} onChange={(e) => onChange(e.target.value.toUpperCase().replace(/\s/g, ''))} className="font-mono uppercase" error={!!error || (chk ? !chk.valid : false)} />
+          {!disabled && onFetchGst ? (
+            <Btn type="button" kind="ghost" onClick={onFetchGst} disabled={gstBusy || v.length !== 15 || !chk?.valid} title="Fetch taxpayer details from GSTIN">
+              <Search className="h-3.5 w-3.5" />{gstBusy ? '…' : 'Fetch'}
+            </Btn>
+          ) : null}
+        </div>
       </Field>;
     }
     case 'pan': return <Field {...p}><TextIn value={s(value).toUpperCase()} maxLength={10} disabled={disabled} onChange={(e) => onChange(e.target.value.toUpperCase())} className="font-mono uppercase" error={!!error} /></Field>;

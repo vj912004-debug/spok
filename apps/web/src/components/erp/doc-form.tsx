@@ -4,9 +4,9 @@ import Link from 'next/link';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import {
-  ArrowRightLeft, Check, Copy, FileText, GitBranch, Plus, Printer, Save, Send, Mail, Trash2, X, XCircle, Lock, Unlock,
+  ArrowLeft, ArrowRightLeft, Check, Copy, FileText, GitBranch, Plus, Printer, Save, Search, Send, Mail, Trash2, X, XCircle, Lock, Unlock,
 } from 'lucide-react';
-import { DOC_FORMS, DOC_TYPES, computeTotals, stateCodeOf, type FieldDef, type DocFormDef } from '@sumesh/domain';
+import { DOC_FORMS, DOC_TYPES, computeTotals, stateCodeOf, validateGstin, type FieldDef, type DocFormDef } from '@sumesh/domain';
 import { api, apiDownload } from '@/lib/api';
 import { useCompany } from '@/lib/company';
 import { useHotkeys } from '@/hooks/use-hotkeys';
@@ -182,7 +182,7 @@ export function DocForm({ type, id }: { type: string; id: string | null }) {
     toast.error(err.message);
   };
 
-  const save = async (): Promise<string | null> => {
+  const save = async (exitAfter = true): Promise<string | null> => {
     if (!editable || busy) return null;
     setBusy(true); setError('');
     try {
@@ -197,7 +197,8 @@ export function DocForm({ type, id }: { type: string; id: string | null }) {
         setServerDraftRef(null);
       }
       toast.ok(`${def.label} ${r.docNo} saved`);
-      if (isNew) router.replace(`${def.route}/${r.id}`);
+      if (exitAfter) router.push(def.route);
+      else if (isNew) router.replace(`${def.route}/${r.id}`);
       else await load();
       return r.id;
     } catch (e) { fail(e); return null; } finally { setBusy(false); }
@@ -205,7 +206,7 @@ export function DocForm({ type, id }: { type: string; id: string | null }) {
 
   const act = async (action: string, body: Record<string, unknown> = {}) => {
     if (!id || busy) return;
-    if (dirty && action === 'submit') { const ok = await save(); if (!ok) return; }
+    if (dirty && action === 'submit') { const ok = await save(false); if (!ok) return; }
     setBusy(true); setError('');
     try {
       const r = await api<{ id: string; status: string; docNo: string }>(`/docs/${type}/${id}/${action}`, { method: 'POST', body: JSON.stringify(body) });
@@ -251,9 +252,10 @@ export function DocForm({ type, id }: { type: string; id: string | null }) {
           {a.includes('close') ? <Btn kind="ghost" onClick={() => act('close')}><Lock className="h-3.5 w-3.5" />Close</Btn> : null}
           {a.includes('reopen') ? <Btn kind="ghost" onClick={() => act('reopen')}><Unlock className="h-3.5 w-3.5" />Reopen</Btn> : null}
           {doc ? <Btn kind="ghost" onClick={print} title="Print / PDF (Ctrl+P)"><Printer className="h-3.5 w-3.5" />Print</Btn> : null}
-          {doc && ['APPROVED', 'CLOSED'].includes(doc.status) && form.party !== 'none' && (doc.customerId || doc.vendorId) ? <Btn kind="ghost" onClick={() => setModal('send')} title="E-mail or WhatsApp with the PDF"><Mail className="h-3.5 w-3.5" />Send</Btn> : null}
+          {doc && (['APPROVED', 'CLOSED'].includes(doc.status) || (doc.status === 'SUBMITTED' && ['QTN', 'PI', 'SQ', 'RQ'].includes(type))) && form.party !== 'none' && (doc.customerId || doc.vendorId || type === 'LEAD') ? <Btn kind="ghost" onClick={() => setModal('send')} title="E-mail or WhatsApp with the PDF"><Mail className="h-3.5 w-3.5" />Send</Btn> : null}
           {doc && can(`${def.module}:create`) ? <Btn kind="ghost" onClick={duplicate}><Copy className="h-3.5 w-3.5" />Copy</Btn> : null}
           {a.includes('cancel') ? <Btn kind="danger" onClick={() => setModal('cancel')}><XCircle className="h-3.5 w-3.5" />Cancel doc</Btn> : null}
+          <Btn kind="ghost" hint="Esc" onClick={() => router.push(def.route)}><ArrowLeft className="h-3.5 w-3.5" />Exit</Btn>
         </>}
       />
       <div className="space-y-3 p-4">
@@ -310,6 +312,17 @@ export function DocForm({ type, id }: { type: string; id: string | null }) {
             ) : null}
             {form.fields.map((f) => (
               <HeaderField key={f.key} f={f} value={header.fields[f.key]} error={errors[f.key]} disabled={!editable} customerId={header.customerId} doc={doc}
+                onGstAutofill={(r) => {
+                  setHeader((h) => ({
+                    ...h,
+                    fields: {
+                      ...h.fields,
+                      ...(r.companyName || r.legalName ? { companyName: h.fields.companyName || r.companyName || r.legalName } : {}),
+                      ...(r.city ? { city: h.fields.city || r.city } : {}),
+                    },
+                  }));
+                  setDirty(true);
+                }}
                 onChange={(v, hit) => {
                   setField(f.key, v);
                   if (f.kind === 'site') {
@@ -405,8 +418,36 @@ function ChainStrip({ nodes }: { nodes: Loaded['chain']['nodes'] }) {
   );
 }
 
-function HeaderField({ f, value, error, disabled, onChange, customerId, doc }: { f: FieldDef; value: unknown; error?: string; disabled: boolean; onChange: (v: unknown, hit?: LookupHit | null) => void; customerId: string | null; doc: Loaded | null }) {
+function HeaderField({ f, value, error, disabled, onChange, onGstAutofill, customerId, doc }: { f: FieldDef; value: unknown; error?: string; disabled: boolean; onChange: (v: unknown, hit?: LookupHit | null) => void; onGstAutofill?: (r: { companyName?: string; legalName?: string; city?: string }) => void; customerId: string | null; doc: Loaded | null }) {
   const common = { label: f.label, required: f.required, error, help: f.help, span: f.span ?? (f.kind === 'textarea' ? 4 : 1) };
+  if (f.key === 'gstin') {
+    const v = s(value).toUpperCase();
+    const chk = v.length === 15 ? validateGstin(v) : null;
+    const fetchGst = async () => {
+      if (!chk?.valid) return;
+      try {
+        const res = await api<{ valid: boolean; companyName?: string; legalName?: string; city?: string; stateName?: string }>(`/gstin/${encodeURIComponent(v)}`);
+        if (res.valid) {
+          onGstAutofill?.(res);
+          toast.ok(res.companyName ? `Fetched: ${res.companyName}` : `Verified GSTIN (${res.stateName})`);
+        }
+      } catch (e) {
+        toast.error((e as Error).message);
+      }
+    };
+    return (
+      <Field {...common} help={chk ? (chk.valid ? `✓ ${chk.stateName}` : chk.error) : f.help}>
+        <div className="flex gap-1.5">
+          <TextIn value={v} maxLength={15} disabled={disabled} onChange={(e) => onChange(e.target.value.toUpperCase().replace(/\s/g, ''))} className="font-mono uppercase" error={!!error || (chk ? !chk.valid : false)} />
+          {!disabled ? (
+            <Btn type="button" kind="ghost" onClick={() => void fetchGst()} disabled={!chk?.valid} title="Fetch details from GSTIN">
+              <Search className="h-3.5 w-3.5" />Fetch
+            </Btn>
+          ) : null}
+        </div>
+      </Field>
+    );
+  }
   switch (f.kind) {
     case 'textarea': return <Field {...common}><TextArea value={s(value)} disabled={disabled} onChange={(e) => onChange(e.target.value)} rows={f.key === 'terms' ? 5 : 3} /></Field>;
     case 'select': return <Field {...common}><SelectIn value={s(value)} disabled={disabled} options={f.options ?? []} onChange={(e) => onChange(e.target.value || null)} error={!!error} /></Field>;

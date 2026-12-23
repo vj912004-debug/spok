@@ -1,5 +1,6 @@
-import { describe, expect, it, vi, beforeEach } from 'vitest';
+import { describe, expect, it, vi, beforeEach, afterEach } from 'vitest';
 import { AssistantService } from './assistant.service.js';
+import { OpenAiLlmProvider, openAiSettings } from '../../ai/providers/openai.provider.js';
 
 type Row = Record<string, any>;
 let seq = 0;
@@ -119,5 +120,137 @@ describe('AssistantService (Claude tool loop)', () => {
 
   it('needs ai:view', async () => {
     await expect(svc.chat(ctx(['sales:view']), { message: 'hi' })).rejects.toThrow(/ai:view/);
+  });
+});
+
+describe('AssistantService (OpenAI-compatible provider / NVIDIA NIM)', () => {
+  const prevEnv = {
+    AI_ENABLED: process.env.AI_ENABLED,
+    AI_API_KEY: process.env.AI_API_KEY,
+    AI_BASE_URL: process.env.AI_BASE_URL,
+    AI_MODEL: process.env.AI_MODEL,
+    ANTHROPIC_API_KEY: process.env.ANTHROPIC_API_KEY,
+  };
+
+  beforeEach(() => {
+    process.env.AI_ENABLED = 'true';
+    process.env.AI_API_KEY = 'nvapi-test-key';
+    process.env.AI_BASE_URL = 'https://integrate.api.nvidia.com/v1/';
+    process.env.AI_MODEL = 'nvidia/nemotron-3.5-lightning-30b-a3b';
+    delete process.env.ANTHROPIC_API_KEY;
+  });
+
+  afterEach(() => {
+    vi.unstubAllGlobals();
+    for (const [k, v] of Object.entries(prevEnv)) {
+      if (v === undefined) delete process.env[k];
+      else process.env[k] = v;
+    }
+  });
+
+  it('reads OpenAI-compatible settings and generates text via OpenAiLlmProvider', async () => {
+    expect(openAiSettings()).toEqual({
+      enabled: true,
+      apiKey: 'nvapi-test-key',
+      baseUrl: 'https://integrate.api.nvidia.com/v1',
+      model: 'nvidia/nemotron-3.5-lightning-30b-a3b',
+    });
+
+    const fetchMock = vi.fn(async () => new Response(JSON.stringify({
+      model: 'nvidia/nemotron-3.5-lightning-30b-a3b',
+      choices: [{ finish_reason: 'stop', message: { role: 'assistant', content: 'Hello from NIM' } }],
+      usage: { prompt_tokens: 12, completion_tokens: 5 },
+    }), { status: 200 }));
+    vi.stubGlobal('fetch', fetchMock);
+
+    const provider = new OpenAiLlmProvider();
+    expect(provider.available).toBe(true);
+    const out = await provider.generate({ messages: [{ role: 'user', content: 'Hi' }] });
+    expect(out).toEqual({
+      content: 'Hello from NIM',
+      provider: 'openai',
+      model: 'nvidia/nemotron-3.5-lightning-30b-a3b',
+      inputTokens: 12,
+      outputTokens: 5,
+    });
+    expect(fetchMock).toHaveBeenCalledWith(
+      'https://integrate.api.nvidia.com/v1/chat/completions',
+      expect.objectContaining({
+        method: 'POST',
+        headers: expect.objectContaining({ Authorization: 'Bearer nvapi-test-key' }),
+      }),
+    );
+  });
+
+  it('runs the OpenAI-compatible tool loop and logs provider=openai', async () => {
+    const prisma = fakePrisma();
+    const engine = { create: vi.fn(async (_c: any, type: string) => ({ id: 'doc2', docNo: `SP/${type}/26-27/0100` })) };
+    const search = { search: vi.fn(async () => [{ kind: 'customer', label: 'Gujarat Power Transmission Ltd.', sub: 'GSTIN 24AABCG1234A1ZJ', href: '/masters/customers/cust1' }]) };
+    const svc = new AssistantService(prisma as any, engine, search as any, {} as any, {} as any, {} as any, {} as any);
+
+    expect(svc.status(ctx())).toEqual({
+      enabled: true,
+      model: 'nvidia/nemotron-3.5-lightning-30b-a3b',
+      canUse: true,
+    });
+
+    const fetchMock = vi.fn()
+      .mockResolvedValueOnce(new Response(JSON.stringify({
+        model: 'nvidia/nemotron-3.5-lightning-30b-a3b',
+        choices: [{
+          finish_reason: 'tool_calls',
+          message: {
+            role: 'assistant',
+            content: null,
+            tool_calls: [{ id: 'tc1', type: 'function', function: { name: 'search_erp', arguments: JSON.stringify({ query: 'Gujarat Power' }) } }],
+          },
+        }],
+        usage: { prompt_tokens: 40, completion_tokens: 10 },
+      }), { status: 200 }))
+      .mockResolvedValueOnce(new Response(JSON.stringify({
+        model: 'nvidia/nemotron-3.5-lightning-30b-a3b',
+        choices: [{
+          finish_reason: 'tool_calls',
+          message: {
+            role: 'assistant',
+            content: null,
+            tool_calls: [{
+              id: 'tc2',
+              type: 'function',
+              function: {
+                name: 'propose_draft',
+                arguments: JSON.stringify({
+                  type: 'QTN',
+                  customerId: 'cust1',
+                  fields: { kind: 'NEW' },
+                  lines: [{ description: '2000 LPH Machine', qty: '1', rate: '1850000' }],
+                  summary: 'Draft quote for Gujarat Power',
+                }),
+              },
+            }],
+          },
+        }],
+        usage: { prompt_tokens: 60, completion_tokens: 20 },
+      }), { status: 200 }))
+      .mockResolvedValueOnce(new Response(JSON.stringify({
+        model: 'nvidia/nemotron-3.5-lightning-30b-a3b',
+        choices: [{
+          finish_reason: 'stop',
+          message: { role: 'assistant', content: 'I prepared a quotation draft. Click Create draft to save.' },
+        }],
+        usage: { prompt_tokens: 80, completion_tokens: 15 },
+      }), { status: 200 }));
+    vi.stubGlobal('fetch', fetchMock);
+
+    const res = await svc.chat(ctx(), { message: 'Draft a quotation for Gujarat Power' });
+    expect(res.reply).toContain('prepared a quotation draft');
+    expect(res.steps.map((s) => s.tool)).toEqual(['search_erp', 'propose_draft']);
+    expect(res.proposals).toHaveLength(1);
+    expect(prisma.logs[0]!.provider).toBe('openai');
+    expect(prisma.logs[0]!.model).toBe('nvidia/nemotron-3.5-lightning-30b-a3b');
+    expect(engine.create).not.toHaveBeenCalled();
+
+    const confirmed = await svc.confirm(ctx(), res.proposals[0]!.id);
+    expect(confirmed).toMatchObject({ status: 'CREATED', docNo: 'SP/QTN/26-27/0100' });
   });
 });

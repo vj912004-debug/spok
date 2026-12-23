@@ -11,6 +11,7 @@ import { AttachmentsController, AttachmentsService } from './attachments.js';
 import { CoreController } from './core.controller.js';
 import { ExcelService } from './excel.service.js';
 import { SettingsService } from './settings.service.js';
+import { IntegrationConfigService } from './integration-config.service.js';
 import { NotifyService } from './notify.service.js';
 import { StockService } from './stock.service.js';
 import { DocEngineService } from './doc-engine.service.js';
@@ -22,7 +23,7 @@ import { DocsController } from './docs.controller.js';
 @Module({
   imports: [AuditModule],
   controllers: [CoreController, AttachmentsController, DocsController],
-  providers: [{ provide: APP_FILTER, useClass: DomainErrorFilter }, CompanyGuard, NumberingService, DocumentsService, MachineTimelineService, SearchService, AttachmentsService, ExcelService, SettingsService, NotifyService, StockService, DocEngineService, DocPdfService],
-  exports: [CompanyGuard, NumberingService, DocumentsService, MachineTimelineService, SearchService, ExcelService, SettingsService, NotifyService, StockService, DocEngineService, DocPdfService],
+  providers: [{ provide: APP_FILTER, useClass: DomainErrorFilter }, CompanyGuard, NumberingService, DocumentsService, MachineTimelineService, SearchService, AttachmentsService, ExcelService, SettingsService, IntegrationConfigService, NotifyService, StockService, DocEngineService, DocPdfService],
+  exports: [CompanyGuard, NumberingService, DocumentsService, MachineTimelineService, SearchService, ExcelService, SettingsService, IntegrationConfigService, NotifyService, StockService, DocEngineService, DocPdfService],
 })
 export class CoreModule {}

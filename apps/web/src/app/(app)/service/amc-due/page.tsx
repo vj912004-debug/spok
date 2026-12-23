@@ -2,8 +2,10 @@
 
 import { useEffect, useState } from 'react';
 import Link from 'next/link';
-import { api } from '@/lib/api';
-import { Empty, ErrorNote, Field, PageHeader, SelectIn, dmy } from '@/components/erp/kit';
+import { Eye, Printer } from 'lucide-react';
+import { api, apiDownload } from '@/lib/api';
+import { Btn, Empty, ErrorNote, Field, PageHeader, SelectIn, dmy } from '@/components/erp/kit';
+import { toast } from '@/components/erp/toast';
 
 type Due = {
   visits: { amcId: string; amcNo: string; customer: string | null; no: number; due: string; overdue: boolean }[];
@@ -26,14 +28,20 @@ export default function AmcDue() {
         <section className="overflow-x-auto rounded-md border border-[var(--border)] bg-white">
           <h2 className="border-b border-[var(--border)] px-3 py-2 text-sm font-semibold">Preventive visits to schedule</h2>
           <table className="w-full text-[13px]">
-            <thead className="bg-[var(--surface-muted)] text-left text-[11px] uppercase text-[var(--ink-muted)]"><tr><th className={th}>AMC</th><th className={th}>Customer</th><th className={th}>Visit</th><th className={th}>Due</th></tr></thead>
+            <thead className="bg-[var(--surface-muted)] text-left text-[11px] uppercase text-[var(--ink-muted)]"><tr><th className={th}>AMC</th><th className={th}>Customer</th><th className={th}>Visit</th><th className={th}>Due</th><th className={`${th} text-right`}>Actions</th></tr></thead>
             <tbody>
-              {d && !d.visits.length ? <tr><td colSpan={4}><Empty>No visits due.</Empty></td></tr> : null}
+              {d && !d.visits.length ? <tr><td colSpan={5}><Empty>No visits due.</Empty></td></tr> : null}
               {d?.visits.map((v) => (
-                <tr key={`${v.amcId}-${v.no}`} className="border-t border-[var(--border)]">
+                <tr key={`${v.amcId}-${v.no}`} className="border-t border-[var(--border)] hover:bg-[var(--surface)]">
                   <td className="px-3 py-1.5"><Link className="text-[var(--accent)] underline" href={`/service/amc/${v.amcId}`}>{v.amcNo}</Link></td>
                   <td className="px-3 py-1.5">{v.customer}</td><td className="px-3 py-1.5">Visit {v.no}</td>
                   <td className={`px-3 py-1.5 ${v.overdue ? 'font-medium text-red-700' : ''}`}>{dmy(v.due)}{v.overdue ? ' · overdue' : ''}</td>
+                  <td className="whitespace-nowrap px-3 py-1.5 text-right">
+                    <div className="inline-flex items-center justify-end gap-1">
+                      <Btn size="xs" kind="ghost" onClick={() => apiDownload(`/docs/AMC/${v.amcId}/pdf`, { open: true }).catch((e) => toast.error(e.message))} title="Print / PDF"><Printer className="h-3.5 w-3.5" /></Btn>
+                      <Link href={`/service/amc/${v.amcId}`}><Btn size="xs" kind="secondary"><Eye className="h-3 w-3" />Open AMC</Btn></Link>
+                    </div>
+                  </td>
                 </tr>
               ))}
             </tbody>
@@ -43,14 +51,20 @@ export default function AmcDue() {
         <section className="overflow-x-auto rounded-md border border-[var(--border)] bg-white">
           <h2 className="border-b border-[var(--border)] px-3 py-2 text-sm font-semibold">Renewals</h2>
           <table className="w-full text-[13px]">
-            <thead className="bg-[var(--surface-muted)] text-left text-[11px] uppercase text-[var(--ink-muted)]"><tr><th className={th}>AMC</th><th className={th}>Customer</th><th className={th}>Ends</th><th className={th}>Status</th></tr></thead>
+            <thead className="bg-[var(--surface-muted)] text-left text-[11px] uppercase text-[var(--ink-muted)]"><tr><th className={th}>AMC</th><th className={th}>Customer</th><th className={th}>Ends</th><th className={th}>Status</th><th className={`${th} text-right`}>Actions</th></tr></thead>
             <tbody>
-              {d && !d.renewals.length ? <tr><td colSpan={4}><Empty>Nothing to renew in the notice period.</Empty></td></tr> : null}
+              {d && !d.renewals.length ? <tr><td colSpan={5}><Empty>Nothing to renew in the notice period.</Empty></td></tr> : null}
               {d?.renewals.map((r) => (
-                <tr key={r.amcId} className="border-t border-[var(--border)]">
+                <tr key={r.amcId} className="border-t border-[var(--border)] hover:bg-[var(--surface)]">
                   <td className="px-3 py-1.5"><Link className="text-[var(--accent)] underline" href={`/service/amc/${r.amcId}`}>{r.amcNo}</Link></td>
                   <td className="px-3 py-1.5">{r.customer}</td><td className="px-3 py-1.5">{dmy(r.endDate)}</td>
                   <td className={`px-3 py-1.5 ${r.expired ? 'text-red-700' : 'text-amber-800'}`}>{r.expired ? `Expired ${-r.daysLeft} day(s) ago` : `${r.daysLeft} day(s) left`}</td>
+                  <td className="whitespace-nowrap px-3 py-1.5 text-right">
+                    <div className="inline-flex items-center justify-end gap-1">
+                      <Btn size="xs" kind="ghost" onClick={() => apiDownload(`/docs/AMC/${r.amcId}/pdf`, { open: true }).catch((e) => toast.error(e.message))} title="Print / PDF"><Printer className="h-3.5 w-3.5" /></Btn>
+                      <Link href={`/service/amc/${r.amcId}`}><Btn size="xs" kind="secondary"><Eye className="h-3 w-3" />Open AMC</Btn></Link>
+                    </div>
+                  </td>
                 </tr>
               ))}
             </tbody>

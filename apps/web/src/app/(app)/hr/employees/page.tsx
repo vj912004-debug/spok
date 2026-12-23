@@ -2,8 +2,9 @@
 
 import Link from 'next/link';
 import { useEffect, useMemo, useState } from 'react';
+import { CalendarCheck, CalendarOff } from 'lucide-react';
 import { api } from '@/lib/api';
-import { Empty, ErrorNote, PageHeader, Panel, TextIn, dmy } from '@/components/erp/kit';
+import { Btn, Empty, ErrorNote, PageHeader, Panel, TextIn, dmy } from '@/components/erp/kit';
 
 type Employee = {
   id: string; employeeCode: string; name: string; email: string; phone: string | null; designation: string | null;
@@ -33,12 +34,12 @@ export default function EmployeesPage() {
               <table className="w-full text-sm">
                 <thead>
                   <tr className="border-b border-[var(--border)] text-left text-xs text-[var(--ink-muted)]">
-                    <th className="py-1.5">Code</th><th>Name</th><th>Department</th><th>Designation</th><th>Contact</th><th>Joined</th><th>Reporting manager</th><th>Skills</th><th>Status</th>
+                    <th className="py-1.5">Code</th><th>Name</th><th>Department</th><th>Designation</th><th>Contact</th><th>Joined</th><th>Reporting manager</th><th>Skills</th><th>Status</th><th className="text-right">Actions</th>
                   </tr>
                 </thead>
                 <tbody>
                   {shown.map((e) => (
-                    <tr key={e.id} className="border-b border-[var(--border)]">
+                    <tr key={e.id} className="border-b border-[var(--border)] hover:bg-[var(--surface)]">
                       <td className="py-1.5 font-mono text-xs">{e.employeeCode}</td>
                       <td className="font-medium">{e.name}</td>
                       <td>{e.department ?? ''}</td>
@@ -48,6 +49,12 @@ export default function EmployeesPage() {
                       <td>{e.reportingManager ?? ''}</td>
                       <td className="text-xs">{e.skills ?? ''}</td>
                       <td>{e.isActive ? 'Active' : 'Inactive'}</td>
+                      <td className="whitespace-nowrap text-right">
+                        <div className="inline-flex items-center justify-end gap-1">
+                          <Link href="/hr/attendance"><Btn size="xs" kind="ghost" title="Attendance"><CalendarCheck className="h-3.5 w-3.5" /></Btn></Link>
+                          <Link href="/hr/leaves"><Btn size="xs" kind="ghost" title="Leaves"><CalendarOff className="h-3.5 w-3.5" /></Btn></Link>
+                        </div>
+                      </td>
                     </tr>
                   ))}
                 </tbody>

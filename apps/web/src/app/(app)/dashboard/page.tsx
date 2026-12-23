@@ -1,12 +1,13 @@
 'use client';
 
 import Link from 'next/link';
-import { useEffect, useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
+import { Mail, MessageCircle } from 'lucide-react';
 import { DOC_TYPES, MACHINE_STATUSES } from '@sumesh/domain';
 import { api } from '@/lib/api';
 import { useCompany } from '@/lib/company';
-import { ErrorNote, PageHeader, Panel, inr } from '@/components/erp/kit';
-import { AlertList, MonthlyBars, type Alert, type Month } from '@/components/erp/engage';
+import { Btn, ErrorNote, PageHeader, Panel, inr } from '@/components/erp/kit';
+import { AlertList, ConnectChannelModal, MonthlyBars, type Alert, type Month } from '@/components/erp/engage';
 
 type Sum = { fy: string | null; salesFy: string; receivable: string; openQuotes: { count: number; value: string }; awaitingApproval: number; drafts: number; open: { docType: string; status: string; count: number }[]; machines: { status: string; count: number }[] };
 
@@ -16,17 +17,31 @@ type Insights = {
   fleet?: { total: number; rented: number; utilisationPct: number }; service?: { stage: string; count: number }[];
 };
 
+type Connections = {
+  email: { connected: boolean; host: string; from: string };
+  whatsapp: { connected: boolean; mode: 'cloud_api' | 'web' | 'none'; businessPhone: string; phoneNumberId: string };
+};
+
 export default function Dashboard() {
-  const { ctx } = useCompany();
+  const { ctx, can } = useCompany();
   const [s, setS] = useState<Sum | null>(null);
   const [error, setError] = useState('');
   const [alerts, setAlerts] = useState<Alert[] | null>(null);
   const [ins, setIns] = useState<Insights | null>(null);
+  const [conn, setConn] = useState<Connections | null>(null);
+  const [connectModal, setConnectModal] = useState<'WHATSAPP' | 'EMAIL' | null>(null);
+
+  const loadConnections = useCallback(() => {
+    api<Connections>('/dashboard/connections').then(setConn).catch(() => undefined);
+  }, []);
+
   useEffect(() => {
     api<Sum>('/dashboard/summary').then(setS).catch((e) => setError(e.message));
     api<Alert[]>('/dashboard/alerts').then(setAlerts).catch(() => setAlerts([]));
     api<Insights>('/dashboard/insights').then(setIns).catch(() => setIns({}));
+    api<Connections>('/dashboard/connections').then(setConn).catch(() => undefined);
   }, []);
+
   const byType = new Map<string, Record<string, number>>();
   for (const r of s?.open ?? []) byType.set(r.docType, { ...(byType.get(r.docType) ?? {}), [r.status]: r.count });
   const tile = (label: string, value: string, href?: string, tone = '') => (
@@ -35,9 +50,40 @@ export default function Dashboard() {
       <div className={`mt-1 font-[family-name:var(--font-display)] text-xl font-semibold tabular-nums ${tone}`}>{href ? <Link href={href} className="hover:underline">{value}</Link> : value}</div>
     </div>
   );
+
+  const waConnected = conn?.whatsapp.connected ?? false;
+  const emailConnected = conn?.email.connected ?? false;
+
   return (
     <div>
-      <PageHeader title="Dashboard" sub={ctx ? `${ctx.company.legalName} · GSTIN ${ctx.company.gstin}${s?.fy ? ` · FY ${s.fy}` : ''}` : null} />
+      <PageHeader
+        title="Dashboard"
+        sub={ctx ? `${ctx.company.legalName} · GSTIN ${ctx.company.gstin}${s?.fy ? ` · FY ${s.fy}` : ''}` : null}
+        actions={<>
+          <Btn
+            size="xs"
+            kind="secondary"
+            onClick={() => setConnectModal('WHATSAPP')}
+            className={waConnected ? '!border-emerald-300 !bg-emerald-50 !text-emerald-800 hover:!bg-emerald-100' : '!border-amber-300 !bg-amber-50 !text-amber-800 hover:!bg-amber-100'}
+            title="View WhatsApp QR code and connection settings"
+          >
+            <span className={`h-2 w-2 rounded-full ${waConnected ? 'bg-emerald-600' : 'bg-amber-500'}`} />
+            <MessageCircle className="h-3.5 w-3.5" />
+            WhatsApp: {waConnected ? 'Connected' : 'Not connected'}
+          </Btn>
+          <Btn
+            size="xs"
+            kind="secondary"
+            onClick={() => setConnectModal('EMAIL')}
+            className={emailConnected ? '!border-emerald-300 !bg-emerald-50 !text-emerald-800 hover:!bg-emerald-100' : '!border-amber-300 !bg-amber-50 !text-amber-800 hover:!bg-amber-100'}
+            title="View Email QR code and SMTP connection settings"
+          >
+            <span className={`h-2 w-2 rounded-full ${emailConnected ? 'bg-emerald-600' : 'bg-amber-500'}`} />
+            <Mail className="h-3.5 w-3.5" />
+            Email: {emailConnected ? 'Connected' : 'Not connected'}
+          </Btn>
+        </>}
+      />
       <div className="space-y-3 p-4">
         <ErrorNote>{error}</ErrorNote>
         {s ? (
@@ -101,6 +147,14 @@ export default function Dashboard() {
           </>
         ) : null}
       </div>
+      {connectModal ? (
+        <ConnectChannelModal
+          channel={connectModal}
+          canEdit={can('settings:edit')}
+          onClose={() => setConnectModal(null)}
+          onChanged={loadConnections}
+        />
+      ) : null}
     </div>
   );
 }

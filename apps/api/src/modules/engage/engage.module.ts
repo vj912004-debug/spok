@@ -8,10 +8,11 @@ import { ServiceModule } from '../service/service.module.js';
 import { EngageController } from './engage.controller.js';
 import { EngageService } from './engage.service.js';
 import { MessagingGateway } from './messaging.gateway.js';
+import { WhatsappSessionService } from './whatsapp-session.service.js';
 
 /** Phase 8 — notifications inbox, e-mail / WhatsApp sending, smart alerts, dashboard insights, daily digest. */
 @Module({
   imports: [AuditModule, FinanceModule, PurchaseModule, RentalModule, SalesModule, ServiceModule],
-  controllers: [EngageController], providers: [EngageService, MessagingGateway], exports: [EngageService, MessagingGateway],
+  controllers: [EngageController], providers: [EngageService, MessagingGateway, WhatsappSessionService], exports: [EngageService, MessagingGateway, WhatsappSessionService],
 })
 export class EngageModule {}

@@ -105,31 +105,74 @@ export class EngageService implements OnModuleInit, OnModuleDestroy {
       ? await this.prisma.customer.findUnique({ where: { id: doc.customerId }, select: { email: true, phone: true, companyName: true, contacts: { select: { name: true, email: true, mobile: true, isPrimary: true }, orderBy: { isPrimary: 'desc' }, take: 5 } } })
       : doc.vendorId ? await this.prisma.vendor.findUnique({ where: { id: doc.vendorId }, select: { email: true, phone: true, companyName: true } }) : null;
     const contacts = (party as { contacts?: { name: string; email: string | null; mobile: string | null }[] } | null)?.contacts ?? [];
+    const dData = (doc.data as Record<string, unknown> | null) ?? {};
+    const docEmail = typeof dData.email === 'string' ? dData.email.trim() : '';
+    const docPhone = typeof dData.phone === 'string' ? dData.phone.trim() : typeof dData.buyerPhone === 'string' ? dData.buyerPhone.trim() : '';
     const msg = (ch: 'EMAIL' | 'WHATSAPP') => docMessage({ docLabel: DOC_TYPES[type]?.label ?? type, docNo: doc.docNo, docDate: iso(doc.docDate)!, party: doc.partyName, amount: doc.grandTotal.toString(), dueDate: iso(doc.dueDate), company: ctx.company.tradeName ?? ctx.company.legalName }, ch);
-    const history = await this.prisma.notification.findMany({ where: { entityType: `Doc:${type}`, entityId: id, channel: { in: ['EMAIL', 'WHATSAPP'] } }, orderBy: { createdAt: 'desc' }, take: 10, select: { id: true, channel: true, title: true, status: true, error: true, createdAt: true } });
+    const [modes, history] = await Promise.all([
+      this.gateway.getModes(),
+      this.prisma.notification.findMany({ where: { entityType: `Doc:${type}`, entityId: id, channel: { in: ['EMAIL', 'WHATSAPP'] } }, orderBy: { createdAt: 'desc' }, take: 10, select: { id: true, channel: true, title: true, status: true, error: true, createdAt: true } }),
+    ]);
     return {
-      email: party?.email ?? contacts.find((c) => c.email)?.email ?? '', phone: contacts.find((c) => c.mobile)?.mobile ?? party?.phone ?? '',
+      email: party?.email ?? contacts.find((c) => c.email)?.email ?? docEmail,
+      phone: contacts.find((c) => c.mobile)?.mobile ?? party?.phone ?? docPhone,
       contacts, emailMsg: msg('EMAIL'), whatsappMsg: msg('WHATSAPP'),
-      modes: { email: this.gateway.emailMode, whatsapp: this.gateway.whatsappMode }, history,
+      modes, history,
     };
   }
 
-  async send(ctx: Ctx, type: string, id: string, b: { channel: 'EMAIL' | 'WHATSAPP'; to: string; cc?: string; subject?: string; message: string; attachPdf?: boolean }) {
+  async send(ctx: Ctx, type: string, id: string, b: { channel: 'EMAIL' | 'WHATSAPP'; to: string; cc?: string; subject?: string; message: string; attachPdf?: boolean; deliveryMethod?: 'AUTO' | 'WA_WEB' | 'MAILTO' }) {
     const doc = await this.sendable(ctx, type, id);
     let to: string[];
+    let ccList: string[] | undefined;
     if (b.channel === 'EMAIL') {
       const l = emailList(b.to);
       if (l.bad || !l.ok.length) throw new BusinessError(l.bad ? `"${l.bad}" is not a valid e-mail address.` : 'Enter the e-mail address.');
       to = l.ok;
+      if (b.cc?.trim()) {
+        const c = emailList(b.cc);
+        if (c.bad) throw new BusinessError(`"${c.bad}" is not a valid CC e-mail address.`);
+        ccList = c.ok;
+      }
     } else {
       const n = waNumber(b.to);
       if (!n) throw new BusinessError('Enter a mobile number with WhatsApp (10 digits, or with country code).');
       to = [n];
     }
+
+    const subj = b.subject || `${DOC_TYPES[type]?.label} ${doc.docNo}`;
+    if (b.channel === 'WHATSAPP' && b.deliveryMethod === 'WA_WEB') {
+      const waUrl = `https://wa.me/${to[0]}?text=${encodeURIComponent(b.message)}`;
+      await this.prisma.notification.create({
+        data: {
+          userId: ctx.user.id, channel: 'WHATSAPP', title: `${doc.docNo} opened in WhatsApp Web for ${to[0]}`, body: b.message.slice(0, 2000),
+          module: DOC_TYPES[type]?.module ?? null, entityType: `Doc:${type}`, entityId: id, href: null, category: 'INFORMATION',
+          status: 'SENT', sentAt: new Date(),
+        },
+      });
+      await this.audit.log({ actorId: ctx.user.id, module: DOC_TYPES[type]?.module ?? 'documents', action: 'SEND_WHATSAPP', entityType: `Doc:${type}`, entityId: id, after: { to, ok: true, mode: 'whatsapp_web' } });
+      return { ok: true, mode: 'whatsapp_web', to, messageId: null, waUrl };
+    }
+
+    if (b.channel === 'EMAIL' && b.deliveryMethod === 'MAILTO') {
+      const qs = new URLSearchParams({ subject: subj, body: b.message });
+      if (ccList?.length) qs.set('cc', ccList.join(','));
+      const mailtoUrl = `mailto:${to.join(',')}?${qs.toString()}`;
+      await this.prisma.notification.create({
+        data: {
+          userId: ctx.user.id, channel: 'EMAIL', title: `${doc.docNo} opened in email client for ${to.join(', ')}`, body: b.message.slice(0, 2000),
+          module: DOC_TYPES[type]?.module ?? null, entityType: `Doc:${type}`, entityId: id, href: null, category: 'INFORMATION',
+          status: 'SENT', sentAt: new Date(),
+        },
+      });
+      await this.audit.log({ actorId: ctx.user.id, module: DOC_TYPES[type]?.module ?? 'documents', action: 'SEND_EMAIL', entityType: `Doc:${type}`, entityId: id, after: { to, ok: true, mode: 'mailto' } });
+      return { ok: true, mode: 'mailto', to, messageId: null, mailtoUrl };
+    }
+
     const file = b.attachPdf === false ? null : await this.pdf.render(ctx, type, id);
     const attachment = file ? { filename: file.fileName, content: file.buffer, contentType: 'application/pdf' } : undefined;
     const r = b.channel === 'EMAIL'
-      ? await this.gateway.email({ to, cc: b.cc ? emailList(b.cc).ok : undefined, subject: b.subject || `${DOC_TYPES[type]?.label} ${doc.docNo}`, text: b.message, replyTo: ctx.company.email ?? undefined, attachments: attachment ? [attachment] : [] })
+      ? await this.gateway.email({ to, cc: ccList, subject: subj, text: b.message, replyTo: ctx.company.email ?? undefined, attachments: attachment ? [attachment] : [] })
       : await this.gateway.whatsapp({ to: to[0]!, text: b.message, document: attachment });
     await this.prisma.notification.create({
       data: {

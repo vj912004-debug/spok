@@ -3,13 +3,14 @@ import { FileInterceptor } from '@nestjs/platform-express';
 import { ApiTags } from '@nestjs/swagger';
 import type { Response } from 'express';
 import { IsBoolean, IsOptional, IsString, MaxLength } from 'class-validator';
-import { MASTERS, validateGstin, GST_STATES } from '@sumesh/domain';
+import { MASTERS } from '@sumesh/domain';
 import { PrismaService } from '../prisma/prisma.service.js';
 import { AuditService } from '../audit/audit.service.js';
 import { CurrentCtx, Secured, assertPerm, type Ctx } from '../core/company-context.js';
 import { BusinessError, notFound } from '../core/business-error.js';
 import { MastersService } from './masters.service.js';
 import { MachineRecordService } from './machine-record.service.js';
+import { GstinLookupService } from './gstin-lookup.service.js';
 
 class SiteDto {
   @IsOptional() @IsString() @MaxLength(30) code?: string;
@@ -44,6 +45,7 @@ export class MastersController {
   constructor(
     private readonly masters: MastersService,
     private readonly machines: MachineRecordService,
+    private readonly gstinLookup: GstinLookupService,
     private readonly prisma: PrismaService,
     private readonly audit: AuditService,
   ) {}
@@ -51,12 +53,10 @@ export class MastersController {
   @Get('masters/meta') @Secured()
   meta() { return MASTERS; }
 
-  /** GSTIN check: format + checksum, state and PAN derived. (Live GSP lookup comes with the GST adapter.) */
+  /** GSTIN lookup: validates checksum, queries live GST provider if configured (or local ERP masters), and derives PAN/state/entity type. */
   @Get('gstin/:gstin') @Secured()
   gstin(@Param('gstin') g: string) {
-    const r = validateGstin(g);
-    const up = g.trim().toUpperCase();
-    return r.valid ? { valid: true, gstin: up, stateCode: up.slice(0, 2), stateName: GST_STATES[up.slice(0, 2)], pan: up.slice(2, 12) } : { valid: false, error: r.error };
+    return this.gstinLookup.lookup(g);
   }
 
   /** Label for one id (pickers showing a saved value). */

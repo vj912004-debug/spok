@@ -3,7 +3,7 @@
 import Link from 'next/link';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { useRouter } from 'next/navigation';
-import { Download, FileSpreadsheet, Plus, Upload } from 'lucide-react';
+import { Ban, CheckCircle2, Download, Eye, FileSpreadsheet, Plus, QrCode, Upload } from 'lucide-react';
 import { MASTERS, type MasterField } from '@sumesh/domain';
 import { api, apiDownload, apiUpload, qs } from '@/lib/api';
 import { useCompany } from '@/lib/company';
@@ -25,7 +25,7 @@ export function cellValue(f: MasterField, r: Row): string {
   return String(v);
 }
 
-/** List screen for any master: search, filters on select fields, Excel export/import, F3 new. */
+/** List screen for any master: search, filters on select fields, Excel export/import, row actions, F3 new. */
 export function MasterList({ entity }: { entity: string }) {
   const def = MASTERS[entity]!;
   const router = useRouter();
@@ -39,9 +39,11 @@ export function MasterList({ entity }: { entity: string }) {
   const [error, setError] = useState('');
   const [sel, setSel] = useState(0);
   const [importing, setImporting] = useState(false);
+  const [busyId, setBusyId] = useState<string | null>(null);
   const cols = def.fields.filter((f) => f.list);
   const filters = def.fields.filter((f) => f.kind === 'select' && f.list);
   const base = def.route;
+  const canEdit = can(`${def.module}:edit`);
 
   const load = useCallback(async () => {
     try {
@@ -53,6 +55,22 @@ export function MasterList({ entity }: { entity: string }) {
   useEffect(() => { const t = setTimeout(load, q ? 250 : 0); return () => clearTimeout(t); }, [load, q]);
   useHotkeys({ F3: () => can(`${def.module}:create`) && router.push(`${base}/new`) });
   const items = data?.items ?? [];
+
+  const toggleActive = async (r: Row) => {
+    const inactive = entity === 'machines' ? r.status === 'RETIRED' : r.isActive === false;
+    const label = String(r[def.nameField] ?? r[def.codeField] ?? '');
+    if (!inactive && !confirm(`${entity === 'machines' ? 'Retire' : 'Deactivate'} ${label}? It stays in history but cannot be picked on new documents.`)) return;
+    setBusyId(r.id);
+    try {
+      await api(`/masters/${entity}/${r.id}/${inactive ? 'activate' : 'deactivate'}`, { method: 'POST', body: '{}' });
+      toast.ok(`${label} ${inactive ? 'activated' : entity === 'machines' ? 'retired' : 'deactivated'}`);
+      await load();
+    } catch (e) {
+      toast.error((e as Error).message);
+    } finally {
+      setBusyId(null);
+    }
+  };
 
   return (
     <div tabIndex={-1} className="outline-none" onKeyDown={(e) => {
@@ -85,18 +103,46 @@ export function MasterList({ entity }: { entity: string }) {
                     <button type="button" onClick={() => setSort({ key: c.key, dir: sort.key === c.key && sort.dir === 'asc' ? 'desc' : 'asc' })}>{c.label}{sort.key === c.key ? (sort.dir === 'asc' ? ' ↑' : ' ↓') : ''}</button>
                   </th>
                 ))}
+                <th className="px-3 py-2 text-right">Actions</th>
               </tr>
             </thead>
             <tbody>
               {data && !items.length ? <tr><td colSpan={cols.length + 1}><Empty>Nothing here yet.</Empty></td></tr> : null}
-              {items.map((r, i) => (
-                <tr key={r.id} onMouseEnter={() => setSel(i)} className={`border-t border-[var(--border)] ${i === sel ? 'bg-[var(--surface-muted)]' : ''} ${r.isActive === false ? 'opacity-60' : ''}`}>
-                  <td className="whitespace-nowrap px-3 py-1.5"><Link href={`${base}/${r.id}`} className="font-medium text-[var(--navy)] hover:underline">{String(r[def.codeField] ?? '')}</Link></td>
-                  {cols.filter((c) => c.key !== def.codeField).map((c) => (
-                    <td key={c.key} className={`max-w-[18rem] truncate px-3 py-1.5 ${c.kind === 'money' || c.kind === 'int' ? 'text-right tabular-nums' : ''}`}>{cellValue(c, r)}</td>
-                  ))}
-                </tr>
-              ))}
+              {items.map((r, i) => {
+                const inactive = entity === 'machines' ? r.status === 'RETIRED' : r.isActive === false;
+                return (
+                  <tr key={r.id} onMouseEnter={() => setSel(i)} className={`border-t border-[var(--border)] ${i === sel ? 'bg-[var(--surface-muted)]' : ''} ${inactive ? 'opacity-60' : ''}`}>
+                    <td className="whitespace-nowrap px-3 py-1.5"><Link href={`${base}/${r.id}`} className="font-medium text-[var(--navy)] hover:underline">{String(r[def.codeField] ?? '')}</Link></td>
+                    {cols.filter((c) => c.key !== def.codeField).map((c) => (
+                      <td key={c.key} className={`max-w-[18rem] truncate px-3 py-1.5 ${c.kind === 'money' || c.kind === 'int' ? 'text-right tabular-nums' : ''}`}>{cellValue(c, r)}</td>
+                    ))}
+                    <td className="whitespace-nowrap px-3 py-1.5 text-right">
+                      <div className="inline-flex items-center justify-end gap-1">
+                        <Btn size="xs" kind="ghost" onClick={() => router.push(`${base}/${r.id}`)} title="Open / Edit">
+                          <Eye className="h-3.5 w-3.5" />
+                        </Btn>
+                        {entity === 'machines' ? (
+                          <Btn size="xs" kind="ghost" onClick={() => router.push(`/machines/${r.id}`)} title="Machine 360 record">
+                            <QrCode className="h-3.5 w-3.5" />
+                          </Btn>
+                        ) : null}
+                        {canEdit ? (
+                          <Btn
+                            size="xs"
+                            kind="ghost"
+                            disabled={busyId === r.id}
+                            onClick={() => void toggleActive(r)}
+                            title={inactive ? 'Activate' : entity === 'machines' ? 'Retire' : 'Deactivate'}
+                            className={inactive ? 'text-emerald-700 hover:bg-emerald-50' : 'text-red-600 hover:bg-red-50'}
+                          >
+                            {inactive ? <CheckCircle2 className="h-3.5 w-3.5" /> : <Ban className="h-3.5 w-3.5" />}
+                          </Btn>
+                        ) : null}
+                      </div>
+                    </td>
+                  </tr>
+                );
+              })}
             </tbody>
           </table>
         </div>

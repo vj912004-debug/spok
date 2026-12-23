@@ -2,8 +2,8 @@
 
 import { useCallback, useEffect, useState } from 'react';
 import Link from 'next/link';
-import { Receipt } from 'lucide-react';
-import { api } from '@/lib/api';
+import { Eye, Printer, Receipt } from 'lucide-react';
+import { api, apiDownload } from '@/lib/api';
 import { useCompany } from '@/lib/company';
 import { dec, todayIst } from '@sumesh/domain';
 import { Btn, DateIn, Empty, ErrorNote, Field, PageHeader, dmy, inr } from '@/components/erp/kit';
@@ -54,11 +54,11 @@ export default function RentBilling() {
         ) : null}
         <div className="overflow-x-auto rounded-md border border-[var(--border)] bg-white">
           <table className="w-full text-[13px]">
-            <thead className="bg-[var(--surface-muted)] text-left text-[11px] uppercase text-[var(--ink-muted)]"><tr><th className="px-3 py-2">Dispatch / agreement</th><th className="px-3 py-2">Customer</th><th className="px-3 py-2">On rent from</th><th className="px-3 py-2">Billed up to</th><th className="px-3 py-2">Returned</th><th className="px-3 py-2">Due periods</th><th className="px-3 py-2 text-right">Amount due</th></tr></thead>
+            <thead className="bg-[var(--surface-muted)] text-left text-[11px] uppercase text-[var(--ink-muted)]"><tr><th className="px-3 py-2">Dispatch / agreement</th><th className="px-3 py-2">Customer</th><th className="px-3 py-2">On rent from</th><th className="px-3 py-2">Billed up to</th><th className="px-3 py-2">Returned</th><th className="px-3 py-2">Due periods</th><th className="px-3 py-2 text-right">Amount due</th><th className="px-3 py-2 text-right">Actions</th></tr></thead>
             <tbody>
-              {due && !due.rows.length ? <tr><td colSpan={7}><Empty>No machines out on rent.</Empty></td></tr> : null}
+              {due && !due.rows.length ? <tr><td colSpan={8}><Empty>No machines out on rent.</Empty></td></tr> : null}
               {due?.rows.map((r) => (
-                <tr key={r.rdcId} className="border-t border-[var(--border)]">
+                <tr key={r.rdcId} className="border-t border-[var(--border)] hover:bg-[var(--surface)]">
                   <td className="px-3 py-1.5"><Link className="underline" href={`/rental/challans/${r.rdcId}`}>{r.rdcNo}</Link><div className="text-[11px] text-[var(--ink-muted)]">{r.agreementNo}</div></td>
                   <td className="px-3 py-1.5">{r.customer}</td>
                   <td className="px-3 py-1.5">{dmy(r.start)}</td>
@@ -66,6 +66,12 @@ export default function RentBilling() {
                   <td className="px-3 py-1.5">{r.returnDate ? dmy(r.returnDate) : <span className="text-violet-700">on rent</span>}</td>
                   <td className="px-3 py-1.5 text-xs">{r.periods.length ? r.periods.map((p) => <div key={p.from}>{dmy(p.from)} – {dmy(p.to)} ({p.days} d){p.final ? ' · last' : ''}</div>) : <span className="text-[var(--ink-muted)]">none yet</span>}</td>
                   <td className="px-3 py-1.5 text-right tabular-nums">{r.periods.length ? inr(r.periods.reduce((s, p) => s.add(dec(p.amount)), dec(0)).toFixed(2)) : ''}</td>
+                  <td className="whitespace-nowrap px-3 py-1.5 text-right">
+                    <div className="inline-flex items-center justify-end gap-1">
+                      <Btn size="xs" kind="ghost" onClick={() => apiDownload(`/docs/RDC/${r.rdcId}/pdf`, { open: true }).catch((e) => toast.error(e.message))} title="Print challan PDF"><Printer className="h-3.5 w-3.5" /></Btn>
+                      <Link href={`/rental/challans/${r.rdcId}`}><Btn size="xs" kind="secondary"><Eye className="h-3 w-3" />Open</Btn></Link>
+                    </div>
+                  </td>
                 </tr>
               ))}
             </tbody>

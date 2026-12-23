@@ -1,13 +1,29 @@
-import { Body, Controller, Delete, Get, Param, Patch, Post, Query, Res, UseGuards } from '@nestjs/common';
+import { createRequire } from 'node:module';
+import { Body, Controller, Delete, Get, Param, Patch, Post, Put, Query, Res, UseGuards } from '@nestjs/common';
 import type { Response } from 'express';
+import { waNumber, isEmail } from '@sumesh/domain';
+import { AuditService } from '../../audit/audit.service.js';
 import { CurrentUser, type AuthUser } from '../../common/decorators/current-user.decorator.js';
 import { JwtAuthGuard } from '../../common/guards/jwt-auth.guard.js';
+import { BusinessError } from '../../core/business-error.js';
 import { CurrentCtx, Secured, type Ctx } from '../../core/company-context.js';
+import { IntegrationConfigService, type IntegrationUpdateDto } from '../../core/integration-config.service.js';
+import { MessagingGateway } from '../engage/messaging.gateway.js';
+import { WhatsappSessionService } from '../engage/whatsapp-session.service.js';
 import { WorkspaceService } from './workspace.service.js';
+
+const require = createRequire(import.meta.url);
+const QR = require('qrcode') as { toDataURL: (text: string, opts?: object) => Promise<string> };
 
 @Controller()
 export class WorkspaceController {
-  constructor(private readonly ws: WorkspaceService) {}
+  constructor(
+    private readonly ws: WorkspaceService,
+    private readonly integrationsCfg: IntegrationConfigService,
+    private readonly messaging: MessagingGateway,
+    private readonly waSession: WhatsappSessionService,
+    private readonly audit: AuditService,
+  ) {}
 
   @Get('tasks') @Secured()
   tasks(@CurrentCtx() ctx: Ctx, @Query('scope') scope?: string, @Query('status') status?: string) {
@@ -52,12 +68,22 @@ export class WorkspaceController {
   syncStatus(@CurrentCtx() ctx: Ctx) { return this.ws.syncStatus(ctx); }
 
   @Get('integrations/status') @Secured('settings:view')
-  integrations() {
+  async integrations() {
     const set = (name: string) => Boolean(process.env[name]?.trim());
+    const cfg = await this.integrationsCfg.getPublicConfig();
     return [
-      { name: 'Claude AI', configured: (process.env.AI_ENABLED || '').toLowerCase() === 'true' && set('ANTHROPIC_API_KEY'), detail: 'Assistant drafts require a person to confirm them.' },
-      { name: 'Email (SMTP)', configured: set('SMTP_HOST'), detail: set('SMTP_HOST') ? 'SMTP host is set. Sending still needs confirmation.' : 'Sandbox mode: sends are logged and nothing leaves the server.' },
-      { name: 'WhatsApp Business', configured: set('WHATSAPP_API_TOKEN') && set('WHATSAPP_PHONE_NUMBER_ID'), detail: set('WHATSAPP_API_TOKEN') && set('WHATSAPP_PHONE_NUMBER_ID') ? 'Cloud API credentials are set.' : 'Sandbox mode: messages are logged and nothing is delivered.' },
+      { name: 'AI Assistant', configured: (process.env.AI_ENABLED || '').toLowerCase() === 'true' && (set('ANTHROPIC_API_KEY') || set('AI_API_KEY') || set('OPENAI_API_KEY')), detail: 'Assistant drafts require a person to confirm them.' },
+      { name: 'Email (SMTP)', configured: cfg.smtp.configured, detail: cfg.smtp.configured ? `SMTP ready (${cfg.smtp.host}:${cfg.smtp.port}).` : 'Not configured on server (Mail App fallback available; configure SMTP below).' },
+      {
+        name: 'WhatsApp Business',
+        configured: this.waSession.isConnected() || cfg.whatsapp.cloudApiConfigured,
+        detail: this.waSession.isConnected()
+          ? `Connected via QR scan (${this.waSession.getStatus().phone ?? 'linked device'}).`
+          : cfg.whatsapp.cloudApiConfigured
+            ? 'Cloud API credentials are configured.'
+            : 'Not connected — scan WhatsApp QR on Dashboard or configure Cloud API.',
+      },
+      { name: 'GSTIN Live Lookup', configured: cfg.gst.configured, detail: cfg.gst.configured ? `Provider: ${cfg.gst.provider}` : 'Local ERP + PAN/State derivation active. Configure a GST provider key below for live portal lookup.' },
       { name: 'E-invoice / e-way bill', configured: (process.env.EINVOICE_MODE ?? 'sandbox').toLowerCase() === 'gsp' && set('EINVOICE_GSP_URL'), detail: `Mode: ${(process.env.EINVOICE_MODE ?? 'sandbox').toLowerCase()}` },
       { name: 'IndiaMART lead pull', configured: set('INDIAMART_CRM_KEY'), detail: 'File import of IndiaMART exports remains available without the API key.' },
       { name: 'Gmail', configured: false, detail: 'Gmail mailbox synchronisation is not connected.' },
@@ -68,6 +94,135 @@ export class WorkspaceController {
       { name: 'Tally bridge', configured: false, detail: 'No live Tally connection. Use authorised exports through Data import.' },
       { name: 'ST/Shanti ERP bridge', configured: false, detail: 'No live connection. Use authorised exports through Data import.' },
     ];
+  }
+
+  @Get('dashboard/connections') @Secured()
+  async dashboardConnections() {
+    const cfg = await this.integrationsCfg.getPublicConfig();
+    const waStatus = this.waSession.getStatus();
+    const waConnected = waStatus.connected || cfg.whatsapp.cloudApiConfigured;
+    return {
+      email: {
+        connected: cfg.smtp.configured,
+        host: cfg.smtp.host,
+        from: cfg.smtp.from || cfg.smtp.user,
+      },
+      whatsapp: {
+        connected: waConnected,
+        mode: waStatus.connected ? 'qr_linked' : cfg.whatsapp.cloudApiConfigured ? 'cloud_api' : 'none',
+        linkedPhone: waStatus.phone,
+        linkedName: waStatus.name,
+        phoneNumberId: cfg.whatsapp.phoneNumberId,
+      },
+    };
+  }
+
+  @Get('integrations/whatsapp/status') @Secured()
+  whatsappSessionStatus() {
+    return this.waSession.getStatus();
+  }
+
+  @Post('integrations/whatsapp/connect') @Secured('settings:edit')
+  whatsappSessionConnect(@Body() body?: { refresh?: boolean }) {
+    return this.waSession.startPairing(Boolean(body?.refresh));
+  }
+
+  @Get('integrations/connection-qr') @Secured()
+  async connectionQr(
+    @CurrentCtx() ctx: Ctx,
+    @Query('channel') channel = 'whatsapp',
+    @Query('email') email?: string,
+  ) {
+    const cfg = await this.integrationsCfg.getPublicConfig();
+    if (channel === 'email') {
+      const targetEmail = (email?.trim() || cfg.smtp.from || cfg.smtp.user || ctx.company.email || ctx.user.email).replace(/^.*<([^>]+)>.*$/, '$1').trim();
+      const targetUrl = `mailto:${targetEmail}?subject=${encodeURIComponent(`${ctx.company.legalName} — Email Connection Test`)}`;
+      const qrDataUrl = await QR.toDataURL(targetUrl, { width: 220, margin: 1 });
+      return {
+        channel: 'email',
+        connected: cfg.smtp.configured,
+        targetUrl,
+        qrDataUrl,
+        caption: cfg.smtp.configured
+          ? `Scan on your phone to send a verification email to ${targetEmail}`
+          : 'Scan to open mail app on mobile, or enter SMTP settings below to connect server email.',
+      };
+    }
+
+    const st = this.waSession.getStatus();
+    return {
+      channel: 'whatsapp',
+      connected: st.connected || cfg.whatsapp.cloudApiConfigured,
+      state: st.state,
+      qrDataUrl: st.qrDataUrl,
+      phone: st.phone,
+      name: st.name,
+      error: st.error,
+      caption: st.connected
+        ? `Linked to WhatsApp ${st.phone ?? ''}${st.name ? ` (${st.name})` : ''}`
+        : 'Open WhatsApp on your phone → Linked Devices → Link a Device, and scan this QR code.',
+    };
+  }
+
+  @Post('integrations/disconnect') @Secured('settings:edit')
+  async disconnectIntegration(@CurrentCtx() ctx: Ctx, @Body() body: { channel?: 'smtp' | 'whatsapp' }) {
+    if (body.channel !== 'smtp' && body.channel !== 'whatsapp') {
+      throw new BusinessError('Specify channel: smtp or whatsapp.');
+    }
+    if (body.channel === 'whatsapp') {
+      await this.waSession.disconnect();
+    }
+    const updated = await this.integrationsCfg.disconnect(body.channel);
+    await this.audit.log({
+      actorId: ctx.user.id,
+      module: 'settings',
+      action: 'DISCONNECT',
+      entityType: 'Integrations',
+      entityId: body.channel,
+    });
+    return updated;
+  }
+
+  @Get('integrations/config') @Secured('settings:view')
+  integrationConfig() {
+    return this.integrationsCfg.getPublicConfig();
+  }
+
+  @Put('integrations/config') @Secured('settings:edit')
+  async saveIntegrationConfig(@CurrentCtx() ctx: Ctx, @Body() body: IntegrationUpdateDto) {
+    const updated = await this.integrationsCfg.saveConfig(body);
+    await this.audit.log({
+      actorId: ctx.user.id,
+      module: 'settings',
+      action: 'UPDATE',
+      entityType: 'Integrations',
+      entityId: 'global',
+      after: { smtpHost: updated.smtp.host, whatsappConfigured: updated.whatsapp.configured, gstProvider: updated.gst.provider },
+    });
+    return updated;
+  }
+
+  @Post('integrations/test-email') @Secured('settings:edit')
+  async testEmail(@CurrentCtx() ctx: Ctx, @Body() body: { to?: string }) {
+    const to = body.to?.trim() || ctx.user.email;
+    if (!isEmail(to)) throw new BusinessError('Enter a valid recipient e-mail address.');
+    const r = await this.messaging.verifyAndTestEmail(to, ctx.company.legalName);
+    if (!r.ok) throw new BusinessError(r.error ?? 'SMTP test failed.');
+    return r;
+  }
+
+  @Post('integrations/test-whatsapp') @Secured('settings:edit')
+  async testWhatsapp(@CurrentCtx() ctx: Ctx, @Body() body: { to?: string; message?: string }) {
+    const n = waNumber(body.to);
+    if (!n) throw new BusinessError('Enter a valid 10-digit Indian mobile number or number with country code.');
+    const modes = await this.messaging.getModes();
+    if (modes.whatsapp !== 'whatsapp') throw new BusinessError('WhatsApp is not connected yet — scan the QR code or configure Cloud API.');
+    const r = await this.messaging.whatsapp({
+      to: n,
+      text: body.message?.trim() || `Test message from ${ctx.company.legalName} (Sumesh ERP).`,
+    });
+    if (!r.ok) throw new BusinessError(r.error ?? 'WhatsApp test failed.');
+    return r;
   }
 
   @Get('knowledge') @Secured()

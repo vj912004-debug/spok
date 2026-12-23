@@ -3,12 +3,14 @@
 import Link from 'next/link';
 import { useCallback, useEffect, useState } from 'react';
 import { useRouter } from 'next/navigation';
-import { Download, Plus, RefreshCw, Sparkles } from 'lucide-react';
+import { Check, Copy, Download, Eye, Mail, Plus, Printer, RefreshCw, Send, Sparkles, XCircle } from 'lucide-react';
 import { DOC_TYPES, DOC_FORMS } from '@sumesh/domain';
 import { api, apiDownload, qs } from '@/lib/api';
 import { useCompany } from '@/lib/company';
 import { useHotkeys } from '@/hooks/use-hotkeys';
-import { Btn, DateIn, Empty, ErrorNote, PageHeader, StatusBadge, TextIn, dmy, inr } from './kit';
+import { Btn, DateIn, Empty, ErrorNote, Field, PageHeader, StatusBadge, TextArea, TextIn, dmy, inr } from './kit';
+import { SendDocModal } from './engage';
+import { Modal } from './modal';
 import { toast } from './toast';
 
 type Row = {
@@ -22,7 +24,7 @@ const TABS = [
   { key: 'APPROVED', label: 'Approved' }, { key: 'CLOSED', label: 'Closed' }, { key: 'CANCELLED', label: 'Cancelled' },
 ];
 
-/** List screen for any document type: status tabs, search, dates, Excel, bulk approve, keyboard. */
+/** List screen for any document type: status tabs, search, dates, Excel, bulk approve, row actions, keyboard. */
 export function DocList({ type }: { type: string }) {
   const def = DOC_TYPES[type]!;
   const form = DOC_FORMS[type]!;
@@ -37,8 +39,14 @@ export function DocList({ type }: { type: string }) {
   const [error, setError] = useState('');
   const [sel, setSel] = useState(0);
   const [checked, setChecked] = useState<Set<string>>(new Set());
+  const [busyId, setBusyId] = useState<string | null>(null);
+  const [sendRow, setSendRow] = useState<Row | null>(null);
+  const [cancelRow, setCancelRow] = useState<Row | null>(null);
+  const [cancelReason, setCancelReason] = useState('');
   const canCreate = can(`${def.module}:create`);
+  const canEdit = can(`${def.module}:edit`);
   const canApprove = can(`${def.module}:approve`);
+  const canCancel = can(`${def.module}:delete`) || canApprove;
   const money = form.tax || ['RCPT', 'PAY', 'SD', 'EXP', 'JV', 'AMC'].includes(type);
 
   const load = useCallback(async () => {
@@ -62,6 +70,41 @@ export function DocList({ type }: { type: string }) {
     setChecked(new Set());
     void load();
   };
+
+  const rowAction = async (row: Row, action: 'submit' | 'approve' | 'cancel', reason?: string) => {
+    setBusyId(row.id);
+    try {
+      const r = await api<{ status: string }>(`/docs/${type}/${row.id}/${action}`, { method: 'POST', body: JSON.stringify(reason ? { reason } : {}) });
+      if (action === 'submit' && r.status === 'APPROVED') toast.ok(`${row.docNo} submitted and approved`);
+      else toast.ok(`${row.docNo} ${action === 'submit' ? 'submitted' : action === 'approve' ? 'approved' : 'cancelled'}`);
+      setCancelRow(null);
+      setCancelReason('');
+      await load();
+    } catch (e) {
+      toast.error((e as Error).message);
+    } finally {
+      setBusyId(null);
+    }
+  };
+
+  const duplicateRow = async (row: Row) => {
+    setBusyId(row.id);
+    try {
+      const r = await api<{ id: string }>(`/docs/${type}/${row.id}/duplicate`, { method: 'POST', body: '{}' });
+      toast.ok(`Copied ${row.docNo} to a new draft`);
+      router.push(`${def.route}/${r.id}`);
+    } catch (e) {
+      toast.error((e as Error).message);
+    } finally {
+      setBusyId(null);
+    }
+  };
+
+  const canSendRow = (r: Row) =>
+    form.party !== 'none' &&
+    (['APPROVED', 'CLOSED'].includes(r.status) || (r.status === 'SUBMITTED' && ['QTN', 'PI', 'SQ', 'RQ'].includes(type)));
+
+  const colSpan = 6 + (canApprove ? 1 : 0) + (form.party !== 'none' ? 1 : 0) + (money ? 1 : 0) + (['TI', 'PB'].includes(type) ? 1 : 0);
 
   return (
     <div onKeyDown={(e) => {
@@ -106,25 +149,64 @@ export function DocList({ type }: { type: string }) {
                 <th className="px-3 py-2">Status</th>
                 {money ? <th className="px-3 py-2 text-right">Amount</th> : null}
                 {['TI', 'PB'].includes(type) ? <th className="px-3 py-2 text-right">Balance</th> : null}
+                <th className="px-3 py-2 text-right">Actions</th>
               </tr>
             </thead>
             <tbody>
-              {data && !items.length ? <tr><td colSpan={9}><Empty>No {def.label.toLowerCase()}s yet{canCreate ? ' — press F3 to create one.' : '.'}</Empty></td></tr> : null}
-              {items.map((r, i) => (
-                <tr key={r.id} className={`border-t border-[var(--border)] ${i === sel ? 'bg-[var(--surface-muted)]' : 'hover:bg-[var(--surface)]'}`} onMouseEnter={() => setSel(i)}>
-                  {canApprove ? <td className="px-2"><input type="checkbox" disabled={r.status !== 'SUBMITTED'} checked={checked.has(r.id)} onChange={(e) => { const n = new Set(checked); if (e.target.checked) n.add(r.id); else n.delete(r.id); setChecked(n); }} aria-label={`Select ${r.docNo}`} /></td> : null}
-                  <td className="whitespace-nowrap px-3 py-1.5">
-                    <Link href={`${def.route}/${r.id}`} className="font-medium text-[var(--navy)] hover:underline">{r.revision ? `${r.docNo}-R${r.revision}` : r.docNo}</Link>
-                    {r.isAiDrafted ? <Sparkles className="ml-1 inline h-3 w-3 text-violet-500" aria-label="AI drafted" /> : null}
-                  </td>
-                  <td className="whitespace-nowrap px-3 py-1.5 text-[var(--ink-muted)]">{dmy(r.docDate)}</td>
-                  {form.party !== 'none' ? <td className="max-w-[16rem] truncate px-3 py-1.5">{r.partyName}</td> : null}
-                  <td className="max-w-[22rem] truncate px-3 py-1.5 text-[var(--ink-muted)]">{[r.kind, r.machine?.serialNumber, r.subject, r.refNo].filter(Boolean).join(' · ')}</td>
-                  <td className="px-3 py-1.5"><StatusBadge status={r.status} stage={r.stage} />{r.convertState === 'PARTIAL' ? <span className="ml-1 text-[10px] text-amber-700">part-converted</span> : null}</td>
-                  {money ? <td className="whitespace-nowrap px-3 py-1.5 text-right tabular-nums">{inr(r.grandTotal)}</td> : null}
-                  {['TI', 'PB'].includes(type) ? <td className="whitespace-nowrap px-3 py-1.5 text-right tabular-nums">{r.status === 'APPROVED' ? inr(r.balanceDue) : ''}</td> : null}
-                </tr>
-              ))}
+              {data && !items.length ? <tr><td colSpan={colSpan}><Empty>No {def.label.toLowerCase()}s yet{canCreate ? ' — press F3 to create one.' : '.'}</Empty></td></tr> : null}
+              {items.map((r, i) => {
+                const busy = busyId === r.id;
+                return (
+                  <tr key={r.id} className={`border-t border-[var(--border)] ${i === sel ? 'bg-[var(--surface-muted)]' : 'hover:bg-[var(--surface)]'}`} onMouseEnter={() => setSel(i)}>
+                    {canApprove ? <td className="px-2"><input type="checkbox" disabled={r.status !== 'SUBMITTED'} checked={checked.has(r.id)} onChange={(e) => { const n = new Set(checked); if (e.target.checked) n.add(r.id); else n.delete(r.id); setChecked(n); }} aria-label={`Select ${r.docNo}`} /></td> : null}
+                    <td className="whitespace-nowrap px-3 py-1.5">
+                      <Link href={`${def.route}/${r.id}`} className="font-medium text-[var(--navy)] hover:underline">{r.revision ? `${r.docNo}-R${r.revision}` : r.docNo}</Link>
+                      {r.isAiDrafted ? <Sparkles className="ml-1 inline h-3 w-3 text-violet-500" aria-label="AI drafted" /> : null}
+                    </td>
+                    <td className="whitespace-nowrap px-3 py-1.5 text-[var(--ink-muted)]">{dmy(r.docDate)}</td>
+                    {form.party !== 'none' ? <td className="max-w-[16rem] truncate px-3 py-1.5">{r.partyName}</td> : null}
+                    <td className="max-w-[20rem] truncate px-3 py-1.5 text-[var(--ink-muted)]">{[r.kind, r.machine?.serialNumber, r.subject, r.refNo].filter(Boolean).join(' · ')}</td>
+                    <td className="px-3 py-1.5"><StatusBadge status={r.status} stage={r.stage} />{r.convertState === 'PARTIAL' ? <span className="ml-1 text-[10px] text-amber-700">part-converted</span> : null}</td>
+                    {money ? <td className="whitespace-nowrap px-3 py-1.5 text-right tabular-nums">{inr(r.grandTotal)}</td> : null}
+                    {['TI', 'PB'].includes(type) ? <td className="whitespace-nowrap px-3 py-1.5 text-right tabular-nums">{r.status === 'APPROVED' ? inr(r.balanceDue) : ''}</td> : null}
+                    <td className="whitespace-nowrap px-3 py-1.5 text-right">
+                      <div className="inline-flex items-center justify-end gap-1">
+                        {r.status === 'DRAFT' && (canEdit || canCreate) ? (
+                          <Btn size="xs" kind="secondary" disabled={busy} onClick={() => void rowAction(r, 'submit')} title="Submit for approval">
+                            <Send className="h-3 w-3" />Submit
+                          </Btn>
+                        ) : null}
+                        {r.status === 'SUBMITTED' && canApprove ? (
+                          <Btn size="xs" kind="primary" disabled={busy} onClick={() => void rowAction(r, 'approve')} title="Approve">
+                            <Check className="h-3 w-3" />Approve
+                          </Btn>
+                        ) : null}
+                        <Btn size="xs" kind="ghost" onClick={() => router.push(`${def.route}/${r.id}`)} title="Open">
+                          <Eye className="h-3.5 w-3.5" />
+                        </Btn>
+                        <Btn size="xs" kind="ghost" onClick={() => apiDownload(`/docs/${type}/${r.id}/pdf`, { open: true }).catch((e) => toast.error(e.message))} title="Print / PDF">
+                          <Printer className="h-3.5 w-3.5" />
+                        </Btn>
+                        {canSendRow(r) ? (
+                          <Btn size="xs" kind="ghost" onClick={() => setSendRow(r)} title="Send via Email or WhatsApp">
+                            <Mail className="h-3.5 w-3.5" />
+                          </Btn>
+                        ) : null}
+                        {canCreate ? (
+                          <Btn size="xs" kind="ghost" disabled={busy} onClick={() => void duplicateRow(r)} title="Copy to new draft">
+                            <Copy className="h-3.5 w-3.5" />
+                          </Btn>
+                        ) : null}
+                        {canCancel && !['CANCELLED', 'CLOSED'].includes(r.status) ? (
+                          <Btn size="xs" kind="ghost" disabled={busy} onClick={() => { setCancelRow(r); setCancelReason(''); }} title="Cancel document" className="text-red-600 hover:bg-red-50 hover:text-red-700">
+                            <XCircle className="h-3.5 w-3.5" />
+                          </Btn>
+                        ) : null}
+                      </div>
+                    </td>
+                  </tr>
+                );
+              })}
             </tbody>
           </table>
         </div>
@@ -136,6 +218,22 @@ export function DocList({ type }: { type: string }) {
           </div>
         ) : null}
       </div>
+      {sendRow ? <SendDocModal type={type} id={sendRow.id} onClose={() => setSendRow(null)} /> : null}
+      {cancelRow ? (
+        <Modal
+          title={`Cancel ${cancelRow.docNo}`}
+          onClose={() => setCancelRow(null)}
+          footer={<>
+            <Btn onClick={() => setCancelRow(null)}>Back</Btn>
+            <Btn kind="danger" disabled={cancelReason.trim().length < 5 || busyId === cancelRow.id} onClick={() => void rowAction(cancelRow, 'cancel', cancelReason.trim())}>Confirm cancel</Btn>
+          </>}
+        >
+          <p className="mb-2 text-sm text-[var(--ink-muted)]">Cancelling reverses stock and accounts posted by this document. It cannot be undone.</p>
+          <Field label="Reason (at least 5 characters)" required>
+            <TextArea autoFocus value={cancelReason} onChange={(e) => setCancelReason(e.target.value)} />
+          </Field>
+        </Modal>
+      ) : null}
     </div>
   );
 }
