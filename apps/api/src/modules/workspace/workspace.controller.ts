@@ -127,6 +127,12 @@ export class WorkspaceController {
     return this.waSession.startPairing(Boolean(body?.refresh));
   }
 
+  @Post('integrations/whatsapp/sync-contacts') @Secured()
+  async whatsappSyncContacts() {
+    const contacts = await this.waSession.syncSavedContacts(true);
+    return { count: contacts.length };
+  }
+
   @Get('integrations/connection-qr') @Secured()
   async connectionQr(
     @CurrentCtx() ctx: Ctx,
@@ -191,15 +197,22 @@ export class WorkspaceController {
   @Put('integrations/config') @Secured('settings:edit')
   async saveIntegrationConfig(@CurrentCtx() ctx: Ctx, @Body() body: IntegrationUpdateDto) {
     const updated = await this.integrationsCfg.saveConfig(body);
+    let smtpVerified: boolean | undefined;
+    let smtpError: string | undefined;
+    if (body.smtp?.host && updated.smtp.configured) {
+      const check = await this.messaging.verifySmtp();
+      smtpVerified = check.ok;
+      smtpError = check.error;
+    }
     await this.audit.log({
       actorId: ctx.user.id,
       module: 'settings',
       action: 'UPDATE',
       entityType: 'Integrations',
       entityId: 'global',
-      after: { smtpHost: updated.smtp.host, whatsappConfigured: updated.whatsapp.configured, gstProvider: updated.gst.provider },
+      after: { smtpHost: updated.smtp.host, smtpVerified, whatsappConfigured: updated.whatsapp.configured, gstProvider: updated.gst.provider },
     });
-    return updated;
+    return { ...updated, smtpVerified, smtpError };
   }
 
   @Post('integrations/test-email') @Secured('settings:edit')

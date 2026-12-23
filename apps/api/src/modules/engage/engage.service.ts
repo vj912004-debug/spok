@@ -102,26 +102,166 @@ export class EngageService implements OnModuleInit, OnModuleDestroy {
   async sendDefaults(ctx: Ctx, type: string, id: string) {
     const doc = await this.sendable(ctx, type, id);
     const party = doc.customerId
-      ? await this.prisma.customer.findUnique({ where: { id: doc.customerId }, select: { email: true, phone: true, companyName: true, contacts: { select: { name: true, email: true, mobile: true, isPrimary: true }, orderBy: { isPrimary: 'desc' }, take: 5 } } })
-      : doc.vendorId ? await this.prisma.vendor.findUnique({ where: { id: doc.vendorId }, select: { email: true, phone: true, companyName: true } }) : null;
-    const contacts = (party as { contacts?: { name: string; email: string | null; mobile: string | null }[] } | null)?.contacts ?? [];
+      ? await this.prisma.customer.findUnique({ where: { id: doc.customerId }, select: { email: true, phone: true, companyName: true, contacts: { select: { name: true, email: true, mobile: true, phone: true, isPrimary: true }, orderBy: { isPrimary: 'desc' }, take: 10 } } })
+      : doc.vendorId ? await this.prisma.vendor.findUnique({ where: { id: doc.vendorId }, select: { email: true, phone: true, mobile: true, contactPerson: true, companyName: true } }) : null;
+    const contacts = (party as { contacts?: { name: string; email: string | null; mobile: string | null; phone?: string | null }[] } | null)?.contacts ?? [];
     const dData = (doc.data as Record<string, unknown> | null) ?? {};
     const docEmail = typeof dData.email === 'string' ? dData.email.trim() : '';
     const docPhone = typeof dData.phone === 'string' ? dData.phone.trim() : typeof dData.buyerPhone === 'string' ? dData.buyerPhone.trim() : '';
     const msg = (ch: 'EMAIL' | 'WHATSAPP') => docMessage({ docLabel: DOC_TYPES[type]?.label ?? type, docNo: doc.docNo, docDate: iso(doc.docDate)!, party: doc.partyName, amount: doc.grandTotal.toString(), dueDate: iso(doc.dueDate), company: ctx.company.tradeName ?? ctx.company.legalName }, ch);
-    const [modes, history] = await Promise.all([
+    const [modes, history, recentSends, customers, customerContacts, vendors, employees] = await Promise.all([
       this.gateway.getModes(),
       this.prisma.notification.findMany({ where: { entityType: `Doc:${type}`, entityId: id, channel: { in: ['EMAIL', 'WHATSAPP'] } }, orderBy: { createdAt: 'desc' }, take: 10, select: { id: true, channel: true, title: true, status: true, error: true, createdAt: true } }),
+      this.prisma.notification.findMany({ where: { channel: { in: ['EMAIL', 'WHATSAPP'] }, status: 'SENT' }, orderBy: { createdAt: 'desc' }, take: 100, select: { channel: true, title: true, createdAt: true } }),
+      this.prisma.customer.findMany({ where: { isActive: true }, select: { id: true, companyName: true, email: true, phone: true }, orderBy: { companyName: 'asc' }, take: 400 }),
+      this.prisma.customerContact.findMany({ select: { id: true, name: true, designation: true, email: true, mobile: true, phone: true, customer: { select: { companyName: true } } }, orderBy: { isPrimary: 'desc' }, take: 500 }),
+      this.prisma.vendor.findMany({ where: { isActive: true }, select: { id: true, companyName: true, contactPerson: true, email: true, phone: true, mobile: true }, orderBy: { companyName: 'asc' }, take: 300 }),
+      this.prisma.employee.findMany({ where: { isActive: true }, select: { id: true, firstName: true, lastName: true, designation: true, email: true, phone: true }, orderBy: { firstName: 'asc' }, take: 200 }),
     ]);
+
+    type DirectoryItem = {
+      key: string;
+      name: string;
+      sub: string | null;
+      email: string | null;
+      phone: string | null;
+      source: 'party' | 'whatsapp' | 'recent' | 'customer' | 'vendor' | 'staff';
+      lastAt?: string | null;
+    };
+
+    const directory: DirectoryItem[] = [];
+    const byPhone = new Map<string, DirectoryItem>();
+    const byEmail = new Map<string, DirectoryItem>();
+    const normPhone = (p?: string | null) => {
+      if (!p) return '';
+      const d = p.replace(/\D/g, '');
+      return d.length >= 10 ? d.slice(-10) : d;
+    };
+    const pushDir = (item: DirectoryItem) => {
+      const email = item.email?.trim() || null;
+      const phone = item.phone?.trim() || null;
+      if (!email && !phone) return;
+      const np = normPhone(phone);
+      const ne = email?.toLowerCase() ?? '';
+      const existing = (np ? byPhone.get(np) : undefined) ?? (ne ? byEmail.get(ne) : undefined);
+      if (existing) {
+        if (!existing.email && email) { existing.email = email; byEmail.set(ne, existing); }
+        if (!existing.phone && phone) { existing.phone = phone; byPhone.set(np, existing); }
+        if (!existing.lastAt && item.lastAt) existing.lastAt = item.lastAt;
+        if (existing.name === existing.phone && item.name && item.name !== phone) existing.name = item.name;
+        if (!existing.sub && item.sub) existing.sub = item.sub;
+        return;
+      }
+      const clean = { ...item, email, phone };
+      directory.push(clean);
+      if (np) byPhone.set(np, clean);
+      if (ne) byEmail.set(ne, clean);
+    };
+
+    // 1. Current document's party contacts first
+    for (const [i, c] of contacts.entries()) {
+      pushDir({ key: `party-${i}`, name: c.name, sub: party?.companyName ?? null, email: c.email, phone: c.mobile ?? c.phone ?? null, source: 'party' });
+    }
+    if (party?.companyName) {
+      const vParty = party as { contactPerson?: string | null; mobile?: string | null };
+      pushDir({
+        key: 'party-main',
+        name: vParty.contactPerson ? `${vParty.contactPerson} (${party.companyName})` : party.companyName,
+        sub: 'Document party',
+        email: party.email ?? docEmail,
+        phone: vParty.mobile ?? party.phone ?? docPhone,
+        source: 'party',
+      });
+    }
+
+    // 2. Synced WhatsApp contacts & chat history (ordered by latest chat first)
+    let waContacts = this.gateway.getWhatsappContacts();
+    if (!waContacts.length && this.gateway.isWhatsappSessionConnected()) {
+      waContacts = await this.gateway.syncWhatsappContacts();
+    }
+    for (const w of waContacts) {
+      pushDir({
+        key: `wa-${w.phone}`,
+        name: w.name,
+        sub: w.lastChatAt ? 'WhatsApp chat' : 'WhatsApp contact',
+        email: null,
+        phone: `+${w.phone}`,
+        source: 'whatsapp',
+        lastAt: w.lastChatAt ? new Date(w.lastChatAt).toISOString() : null,
+      });
+    }
+
+    // 3. Previously sent recipients from notification history
+    for (const [i, n] of recentSends.entries()) {
+      const m = /(?:sent to|opened in .*? for)\s+([^()]+?)(?:\s*\(|$)/i.exec(n.title);
+      const rawTarget = m?.[1]?.trim();
+      if (!rawTarget) continue;
+      for (const part of rawTarget.split(',').map((s) => s.trim()).filter(Boolean)) {
+        const isMail = part.includes('@');
+        pushDir({
+          key: `recent-${i}-${part}`,
+          name: part,
+          sub: 'Shared recently',
+          email: isMail ? part : null,
+          phone: !isMail ? part : null,
+          source: 'recent',
+          lastAt: n.createdAt.toISOString(),
+        });
+      }
+    }
+
+    // 4. Customer contacts & customers directory
+    for (const c of customerContacts) {
+      pushDir({
+        key: `cc-${c.id}`,
+        name: c.name,
+        sub: [c.customer.companyName, c.designation].filter(Boolean).join(' · ') || null,
+        email: c.email,
+        phone: c.mobile ?? c.phone,
+        source: 'customer',
+      });
+    }
+    for (const c of customers) {
+      pushDir({ key: `cust-${c.id}`, name: c.companyName, sub: 'Customer', email: c.email, phone: c.phone, source: 'customer' });
+    }
+
+    // 5. Vendors directory
+    for (const v of vendors) {
+      pushDir({
+        key: `vend-${v.id}`,
+        name: v.contactPerson ? `${v.contactPerson} · ${v.companyName}` : v.companyName,
+        sub: 'Vendor',
+        email: v.email,
+        phone: v.mobile ?? v.phone,
+        source: 'vendor',
+      });
+    }
+
+    // 6. Staff / employees
+    for (const e of employees) {
+      pushDir({
+        key: `emp-${e.id}`,
+        name: `${e.firstName} ${e.lastName}`.trim(),
+        sub: e.designation || 'Staff',
+        email: e.email,
+        phone: e.phone,
+        source: 'staff',
+      });
+    }
+
     return {
       email: party?.email ?? contacts.find((c) => c.email)?.email ?? docEmail,
       phone: contacts.find((c) => c.mobile)?.mobile ?? party?.phone ?? docPhone,
-      contacts, emailMsg: msg('EMAIL'), whatsappMsg: msg('WHATSAPP'),
-      modes, history,
+      contacts,
+      directory,
+      emailMsg: msg('EMAIL'),
+      whatsappMsg: msg('WHATSAPP'),
+      modes,
+      history,
     };
   }
 
-  async send(ctx: Ctx, type: string, id: string, b: { channel: 'EMAIL' | 'WHATSAPP'; to: string; cc?: string; subject?: string; message: string; attachPdf?: boolean; deliveryMethod?: 'AUTO' | 'WA_WEB' | 'MAILTO' }) {
+  async send(ctx: Ctx, type: string, id: string, b: { channel: 'EMAIL' | 'WHATSAPP'; to: string; cc?: string; subject?: string; message: string; attachPdf?: boolean; deliveryMethod?: 'AUTO' | 'WA_WEB' | 'MAILTO' | 'GMAIL_WEB' | 'OUTLOOK_WEB' }) {
     const doc = await this.sendable(ctx, type, id);
     let to: string[];
     let ccList: string[] | undefined;
@@ -167,6 +307,36 @@ export class EngageService implements OnModuleInit, OnModuleDestroy {
       });
       await this.audit.log({ actorId: ctx.user.id, module: DOC_TYPES[type]?.module ?? 'documents', action: 'SEND_EMAIL', entityType: `Doc:${type}`, entityId: id, after: { to, ok: true, mode: 'mailto' } });
       return { ok: true, mode: 'mailto', to, messageId: null, mailtoUrl };
+    }
+
+    if (b.channel === 'EMAIL' && b.deliveryMethod === 'GMAIL_WEB') {
+      const qs = new URLSearchParams({ view: 'cm', fs: '1', to: to.join(','), su: subj, body: b.message });
+      if (ccList?.length) qs.set('cc', ccList.join(','));
+      const gmailUrl = `https://mail.google.com/mail/?${qs.toString()}`;
+      await this.prisma.notification.create({
+        data: {
+          userId: ctx.user.id, channel: 'EMAIL', title: `${doc.docNo} opened in Gmail for ${to.join(', ')}`, body: b.message.slice(0, 2000),
+          module: DOC_TYPES[type]?.module ?? null, entityType: `Doc:${type}`, entityId: id, href: null, category: 'INFORMATION',
+          status: 'SENT', sentAt: new Date(),
+        },
+      });
+      await this.audit.log({ actorId: ctx.user.id, module: DOC_TYPES[type]?.module ?? 'documents', action: 'SEND_EMAIL', entityType: `Doc:${type}`, entityId: id, after: { to, ok: true, mode: 'gmail_web' } });
+      return { ok: true, mode: 'gmail_web', to, messageId: null, gmailUrl };
+    }
+
+    if (b.channel === 'EMAIL' && b.deliveryMethod === 'OUTLOOK_WEB') {
+      const qs = new URLSearchParams({ to: to.join(','), subject: subj, body: b.message });
+      if (ccList?.length) qs.set('cc', ccList.join(','));
+      const outlookUrl = `https://outlook.office.com/mail/deeplink/compose?${qs.toString()}`;
+      await this.prisma.notification.create({
+        data: {
+          userId: ctx.user.id, channel: 'EMAIL', title: `${doc.docNo} opened in Outlook Web for ${to.join(', ')}`, body: b.message.slice(0, 2000),
+          module: DOC_TYPES[type]?.module ?? null, entityType: `Doc:${type}`, entityId: id, href: null, category: 'INFORMATION',
+          status: 'SENT', sentAt: new Date(),
+        },
+      });
+      await this.audit.log({ actorId: ctx.user.id, module: DOC_TYPES[type]?.module ?? 'documents', action: 'SEND_EMAIL', entityType: `Doc:${type}`, entityId: id, after: { to, ok: true, mode: 'outlook_web' } });
+      return { ok: true, mode: 'outlook_web', to, messageId: null, outlookUrl };
     }
 
     const file = b.attachPdf === false ? null : await this.pdf.render(ctx, type, id);

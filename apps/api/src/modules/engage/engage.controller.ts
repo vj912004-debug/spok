@@ -13,7 +13,7 @@ class SendDto {
   @IsOptional() @IsString() @MaxLength(200) subject?: string;
   @IsString() @IsNotEmpty({ message: 'Write the message' }) @MaxLength(4000) message!: string;
   @IsOptional() @IsBoolean() attachPdf?: boolean;
-  @IsOptional() @IsIn(['AUTO', 'WA_WEB', 'MAILTO']) deliveryMethod?: 'AUTO' | 'WA_WEB' | 'MAILTO';
+  @IsOptional() @IsIn(['AUTO', 'WA_WEB', 'MAILTO', 'GMAIL_WEB', 'OUTLOOK_WEB']) deliveryMethod?: 'AUTO' | 'WA_WEB' | 'MAILTO' | 'GMAIL_WEB' | 'OUTLOOK_WEB';
 }
 class SnoozeDto { @IsInt() @Min(1) @Max(24 * 14) hours!: number; }
 class PrefsDto {

@@ -3,7 +3,7 @@
 import Link from 'next/link';
 import { useCallback, useEffect, useState } from 'react';
 import { useRouter } from 'next/navigation';
-import { Check, Copy, Download, Eye, Mail, Plus, Printer, RefreshCw, Send, Sparkles, XCircle } from 'lucide-react';
+import { Check, Copy, Download, Eye, Mail, MessageCircle, Plus, Printer, RefreshCw, Send, Sparkles, XCircle } from 'lucide-react';
 import { DOC_TYPES, DOC_FORMS } from '@sumesh/domain';
 import { api, apiDownload, qs } from '@/lib/api';
 import { useCompany } from '@/lib/company';
@@ -40,7 +40,7 @@ export function DocList({ type }: { type: string }) {
   const [sel, setSel] = useState(0);
   const [checked, setChecked] = useState<Set<string>>(new Set());
   const [busyId, setBusyId] = useState<string | null>(null);
-  const [sendRow, setSendRow] = useState<Row | null>(null);
+  const [sendModal, setSendModal] = useState<{ row: Row; channel: 'EMAIL' | 'WHATSAPP' } | null>(null);
   const [cancelRow, setCancelRow] = useState<Row | null>(null);
   const [cancelReason, setCancelReason] = useState('');
   const canCreate = can(`${def.module}:create`);
@@ -188,9 +188,14 @@ export function DocList({ type }: { type: string }) {
                           <Printer className="h-3.5 w-3.5" />
                         </Btn>
                         {canSendRow(r) ? (
-                          <Btn size="xs" kind="ghost" onClick={() => setSendRow(r)} title="Send via Email or WhatsApp">
-                            <Mail className="h-3.5 w-3.5" />
-                          </Btn>
+                          <>
+                            <Btn size="xs" kind="ghost" onClick={() => setSendModal({ row: r, channel: 'EMAIL' })} title="Send via E-mail">
+                              <Mail className="h-3.5 w-3.5" />
+                            </Btn>
+                            <Btn size="xs" kind="ghost" onClick={() => setSendModal({ row: r, channel: 'WHATSAPP' })} title="Send via WhatsApp" className="text-emerald-700 hover:bg-emerald-50 hover:text-emerald-800">
+                              <MessageCircle className="h-3.5 w-3.5" />
+                            </Btn>
+                          </>
                         ) : null}
                         {canCreate ? (
                           <Btn size="xs" kind="ghost" disabled={busy} onClick={() => void duplicateRow(r)} title="Copy to new draft">
@@ -218,7 +223,7 @@ export function DocList({ type }: { type: string }) {
           </div>
         ) : null}
       </div>
-      {sendRow ? <SendDocModal type={type} id={sendRow.id} onClose={() => setSendRow(null)} /> : null}
+      {sendModal ? <SendDocModal type={type} id={sendModal.row.id} initialChannel={sendModal.channel} onClose={() => setSendModal(null)} /> : null}
       {cancelRow ? (
         <Modal
           title={`Cancel ${cancelRow.docNo}`}

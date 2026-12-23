@@ -5,7 +5,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import { AlertTriangle, Bell, CheckCheck, ExternalLink, Info, Mail, MessageCircle, OctagonAlert, QrCode, RefreshCw, Send, Unplug } from 'lucide-react';
 import { api, apiDownload } from '@/lib/api';
-import { Btn, Field, SelectIn, TextArea, TextIn, dmy } from './kit';
+import { Btn, Field, TextArea, TextIn, dmy } from './kit';
 import { Modal } from './modal';
 import { toast } from './toast';
 
@@ -105,51 +105,187 @@ export function AlertList({ alerts }: { alerts: Alert[] }) {
   );
 }
 
+type RecipientContact = {
+  key: string;
+  name: string;
+  sub: string | null;
+  email: string | null;
+  phone: string | null;
+  source: 'party' | 'whatsapp' | 'recent' | 'customer' | 'vendor' | 'staff';
+  lastAt?: string | null;
+};
+
 type SendInfo = {
   email: string; phone: string; contacts: { name: string; email: string | null; mobile: string | null }[];
+  directory?: RecipientContact[];
   emailMsg: { subject: string; body: string }; whatsappMsg: { subject: string; body: string };
   modes: { email: string; whatsapp: string };
   history: { id: string; channel: string; title: string; status: string; error: string | null; createdAt: string }[];
 };
 
+const SOURCE_BADGE: Record<RecipientContact['source'], { label: string; cls: string }> = {
+  party: { label: 'Party', cls: 'bg-blue-50 text-blue-700' },
+  whatsapp: { label: 'WhatsApp', cls: 'bg-emerald-50 text-emerald-700' },
+  recent: { label: 'Recent', cls: 'bg-violet-50 text-violet-700' },
+  customer: { label: 'Customer', cls: 'bg-slate-100 text-slate-700' },
+  vendor: { label: 'Vendor', cls: 'bg-amber-50 text-amber-800' },
+  staff: { label: 'Staff', cls: 'bg-slate-100 text-slate-600' },
+};
+
 /** Send an approved document by e-mail or WhatsApp with its PDF. A person reviews and clicks Send; nothing goes out by itself. */
-export function SendDocModal({ type, id, onClose }: { type: string; id: string; onClose: () => void }) {
+export function SendDocModal({ type, id, initialChannel = 'EMAIL', onClose }: { type: string; id: string; initialChannel?: 'EMAIL' | 'WHATSAPP'; onClose: () => void }) {
   const [info, setInfo] = useState<SendInfo | null>(null);
   const [error, setError] = useState('');
-  const [channel, setChannel] = useState<'EMAIL' | 'WHATSAPP'>('EMAIL');
+  const [channel, setChannel] = useState<'EMAIL' | 'WHATSAPP'>(initialChannel);
   const [to, setTo] = useState('');
+  const [contactSearch, setContactSearch] = useState('');
+  const [selectedName, setSelectedName] = useState<string | null>(null);
   const [cc, setCc] = useState('');
   const [subject, setSubject] = useState('');
   const [message, setMessage] = useState('');
   const [attachPdf, setAttachPdf] = useState(true);
   const [confirm, setConfirm] = useState(false);
   const [busy, setBusy] = useState(false);
+  const [syncingContacts, setSyncingContacts] = useState(false);
+  const [showSmtpSetup, setShowSmtpSetup] = useState(false);
+  const [smtpQuick, setSmtpQuick] = useState({ host: 'smtp.gmail.com', port: '587', secure: false, user: '', pass: '', from: '' });
+  const loadInfo = useCallback(async () => {
+    try {
+      const r = await api<SendInfo>(`/send/${type}/${id}`);
+      setInfo(r);
+      setChannel(initialChannel);
+      const defaultTo = initialChannel === 'WHATSAPP' ? r.phone : r.email;
+      setTo(defaultTo);
+      setSubject(r.emailMsg.subject);
+      setMessage(initialChannel === 'WHATSAPP' ? r.whatsappMsg.body : r.emailMsg.body);
+      if (defaultTo) {
+        const hit = (r.directory ?? []).find((d) =>
+          initialChannel === 'WHATSAPP'
+            ? d.phone?.replace(/\D/g, '').slice(-10) === defaultTo.replace(/\D/g, '').slice(-10)
+            : d.email?.toLowerCase() === defaultTo.toLowerCase(),
+        );
+        if (hit) setSelectedName(hit.name);
+      }
+    } catch (e) {
+      setError((e as Error).message);
+    }
+  }, [type, id, initialChannel]);
   useEffect(() => {
-    api<SendInfo>(`/send/${type}/${id}`).then((r) => { setInfo(r); setTo(r.email); setSubject(r.emailMsg.subject); setMessage(r.emailMsg.body); }).catch((e) => setError(e.message));
-  }, [type, id]);
+    void loadInfo();
+  }, [loadInfo]);
+  const syncWhatsappContacts = async () => {
+    setSyncingContacts(true);
+    setError('');
+    try {
+      const res = await api<{ count: number }>('/integrations/whatsapp/sync-contacts', { method: 'POST', body: '{}' });
+      await loadInfo();
+      toast.ok(`Synced ${res.count} WhatsApp contact(s)`);
+    } catch (e) {
+      setError((e as Error).message);
+    } finally {
+      setSyncingContacts(false);
+    }
+  };
   const pick = (c: 'EMAIL' | 'WHATSAPP') => {
     if (!info) return;
-    setChannel(c); setConfirm(false);
-    setTo(c === 'EMAIL' ? info.email : info.phone);
+    setChannel(c); setConfirm(false); setContactSearch('');
+    const nextTo = c === 'EMAIL' ? info.email : info.phone;
+    setTo(nextTo);
     setMessage(c === 'EMAIL' ? info.emailMsg.body : info.whatsappMsg.body);
+    const hit = nextTo
+      ? (info.directory ?? []).find((d) =>
+          c === 'WHATSAPP'
+            ? d.phone?.replace(/\D/g, '').slice(-10) === nextTo.replace(/\D/g, '').slice(-10)
+            : d.email?.toLowerCase() === nextTo.toLowerCase(),
+        )
+      : undefined;
+    setSelectedName(hit?.name ?? null);
   };
   const mode = info ? (channel === 'EMAIL' ? info.modes.email : info.modes.whatsapp) : '';
   const isServerConfigured = (channel === 'EMAIL' && mode === 'smtp') || (channel === 'WHATSAPP' && mode === 'whatsapp');
 
-  const send = async (deliveryMethod: 'AUTO' | 'WA_WEB' | 'MAILTO' = 'AUTO') => {
+  const directory: RecipientContact[] = info ? (info.directory ?? info.contacts.map((c, i): RecipientContact => ({
+    key: `c-${i}`,
+    name: c.name,
+    sub: null,
+    email: c.email,
+    phone: c.mobile,
+    source: 'party',
+    lastAt: null,
+  }))) : [];
+  const q = contactSearch.trim().toLowerCase();
+  const visibleContacts = directory.filter((d) => {
+    const val = channel === 'EMAIL' ? d.email : d.phone;
+    if (!val) return false;
+    if (!q) return true;
+    return (
+      d.name.toLowerCase().includes(q) ||
+      (d.sub ?? '').toLowerCase().includes(q) ||
+      val.toLowerCase().includes(q)
+    );
+  });
+  const chooseRecipient = (d: RecipientContact) => {
+    const val = (channel === 'EMAIL' ? d.email : d.phone) ?? '';
+    setTo(val);
+    setSelectedName(d.name);
+    setConfirm(false);
+  };
+
+  const saveQuickSmtp = async () => {
+    if (!smtpQuick.host.trim() || !smtpQuick.user.trim()) {
+      setError('Enter SMTP host and email address.');
+      return;
+    }
+    setBusy(true);
+    setError('');
+    try {
+      const res = await api<{ smtpVerified?: boolean; smtpError?: string }>('/integrations/config', {
+        method: 'PUT',
+        body: JSON.stringify({
+          smtp: {
+            host: smtpQuick.host.trim(),
+            port: Number(smtpQuick.port) || 587,
+            secure: smtpQuick.secure,
+            user: smtpQuick.user.trim(),
+            from: smtpQuick.from.trim() || smtpQuick.user.trim(),
+            ...(smtpQuick.pass ? { pass: smtpQuick.pass } : {}),
+          },
+        }),
+      });
+      await loadInfo();
+      if (res.smtpVerified === false) {
+        setError(`SMTP saved, but verification failed: ${res.smtpError ?? 'Check email and App password'}`);
+      } else {
+        setShowSmtpSetup(false);
+        toast.ok('Email (SMTP) connected — PDFs will now send & auto-attach automatically!');
+      }
+    } catch (e) {
+      setError((e as Error).message);
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const send = async (deliveryMethod: 'AUTO' | 'WA_WEB' | 'MAILTO' | 'GMAIL_WEB' | 'OUTLOOK_WEB' = 'AUTO') => {
     if (deliveryMethod === 'AUTO' && !confirm) { setConfirm(true); return; }
     setBusy(true); setError('');
     try {
       if (deliveryMethod !== 'AUTO' && attachPdf) {
         await apiDownload(`/docs/${type}/${id}/pdf`).catch(() => undefined);
       }
-      const r = await api<{ to: string[]; mode: string; waUrl?: string; mailtoUrl?: string }>(`/send/${type}/${id}`, {
+      const r = await api<{ to: string[]; mode: string; waUrl?: string; mailtoUrl?: string; gmailUrl?: string; outlookUrl?: string }>(`/send/${type}/${id}`, {
         method: 'POST',
         body: JSON.stringify({ channel, to, cc: channel === 'EMAIL' ? cc : undefined, subject, message, attachPdf, deliveryMethod }),
       });
       if (r.waUrl) {
         window.open(r.waUrl, '_blank', 'noopener');
         toast.ok(`Opened WhatsApp for ${r.to.join(', ')}${attachPdf ? ' (PDF downloaded to attach)' : ''}`);
+      } else if (r.gmailUrl) {
+        window.open(r.gmailUrl, '_blank', 'noopener');
+        toast.ok(`Opened Gmail compose for ${r.to.join(', ')}${attachPdf ? ' (PDF downloaded — drag or attach to email)' : ''}`);
+      } else if (r.outlookUrl) {
+        window.open(r.outlookUrl, '_blank', 'noopener');
+        toast.ok(`Opened Outlook compose for ${r.to.join(', ')}${attachPdf ? ' (PDF downloaded — attach to email)' : ''}`);
       } else if (r.mailtoUrl) {
         window.location.href = r.mailtoUrl;
         toast.ok(`Opened email draft for ${r.to.join(', ')}${attachPdf ? ' (PDF downloaded to attach)' : ''}`);
@@ -169,9 +305,14 @@ export function SendDocModal({ type, id, onClose }: { type: string; id: string; 
         </Btn>
       ) : null}
       {channel === 'EMAIL' && !isServerConfigured ? (
-        <Btn kind="primary" onClick={() => void send('MAILTO')} disabled={!info || busy || !to.trim() || !message.trim()}>
-          <ExternalLink className="h-3.5 w-3.5" />Open in Email App
-        </Btn>
+        <>
+          <Btn kind="primary" onClick={() => void send('GMAIL_WEB')} disabled={!info || busy || !to.trim() || !message.trim()}>
+            <ExternalLink className="h-3.5 w-3.5" />Send via Gmail
+          </Btn>
+          <Btn kind="secondary" onClick={() => void send('MAILTO')} disabled={!info || busy || !to.trim() || !message.trim()} title="Open in system Email app (Apple Mail / Outlook)">
+            <Mail className="h-3.5 w-3.5" />Email App
+          </Btn>
+        </>
       ) : null}
       {isServerConfigured ? (
         <Btn kind="primary" onClick={() => void send('AUTO')} disabled={!info || busy || !to.trim() || !message.trim()}>{confirm ? `Yes, send to ${to}` : 'Send…'}</Btn>
@@ -190,22 +331,117 @@ export function SendDocModal({ type, id, onClose }: { type: string; id: string; 
             ))}
             {isServerConfigured ? (
               <span className="ml-auto rounded bg-emerald-50 px-2 py-0.5 text-[11px] font-medium text-emerald-700">
-                {channel === 'EMAIL' ? 'SMTP connected · auto-attaches PDF' : 'WhatsApp Cloud API connected · auto-attaches PDF'}
+                {channel === 'EMAIL' ? 'SMTP connected · auto-attaches PDF' : 'WhatsApp connected · auto-attaches PDF'}
               </span>
             ) : (
               <span className="ml-auto flex items-center gap-2 rounded bg-amber-50 px-2 py-0.5 text-[11px] text-amber-800">
-                <span>{channel === 'EMAIL' ? 'SMTP not configured' : 'Cloud API not configured'}</span>
-                <Link href="/integrations" onClick={onClose} className="font-medium underline">Configure →</Link>
+                <span>{channel === 'EMAIL' ? 'SMTP not connected' : 'WhatsApp not connected'}</span>
+                {channel === 'EMAIL' ? (
+                  <button type="button" onClick={() => setShowSmtpSetup((s) => !s)} className="font-medium underline">
+                    {showSmtpSetup ? 'Hide setup' : 'Connect SMTP →'}
+                  </button>
+                ) : (
+                  <Link href="/integrations" onClick={onClose} className="font-medium underline">Configure →</Link>
+                )}
               </span>
             )}
           </div>
-          {info.contacts.length ? (
-            <Field label="Contact">
-              <SelectIn value="" placeholder="Pick a contact…" onChange={(e) => { const c = info.contacts[Number(e.target.value)]; if (c) setTo((channel === 'EMAIL' ? c.email : c.mobile) ?? ''); }}
-                options={info.contacts.map((c, i) => ({ value: String(i), label: `${c.name} · ${(channel === 'EMAIL' ? c.email : c.mobile) ?? '—'}` }))} />
-            </Field>
+          {channel === 'EMAIL' && !isServerConfigured && showSmtpSetup ? (
+            <div className="space-y-2.5 rounded-md border border-blue-200 bg-blue-50/40 p-3">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <span className="text-xs font-semibold text-[var(--navy)]">Connect Email (SMTP) to send directly with PDF attachment</span>
+                <div className="flex flex-wrap gap-1">
+                  {EMAIL_PRESETS.map((pr) => (
+                    <Btn key={pr.label} size="xs" kind="ghost" onClick={() => setSmtpQuick((p) => ({ ...p, host: pr.host, port: pr.port, secure: pr.secure }))}>{pr.label}</Btn>
+                  ))}
+                </div>
+              </div>
+              <div className="grid gap-2 sm:grid-cols-4">
+                <Field label="SMTP host"><TextIn value={smtpQuick.host} onChange={(e) => setSmtpQuick((p) => ({ ...p, host: e.target.value }))} placeholder="smtp.gmail.com" /></Field>
+                <Field label="Port"><TextIn value={smtpQuick.port} onChange={(e) => setSmtpQuick((p) => ({ ...p, port: e.target.value.replace(/\D/g, '') }))} placeholder="587" /></Field>
+                <Field label="Your email"><TextIn value={smtpQuick.user} onChange={(e) => setSmtpQuick((p) => ({ ...p, user: e.target.value }))} placeholder="you@gmail.com" /></Field>
+                <Field label="App password"><TextIn type="password" value={smtpQuick.pass} onChange={(e) => setSmtpQuick((p) => ({ ...p, pass: e.target.value }))} placeholder="16-char password" /></Field>
+              </div>
+              <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] text-[var(--ink-muted)]">
+                <span>For Gmail: enable 2-Step Verification → Google Account → Security → App passwords.</span>
+                <Btn size="xs" kind="primary" disabled={busy || !smtpQuick.host.trim() || !smtpQuick.user.trim()} onClick={() => void saveQuickSmtp()}>
+                  {busy ? 'Verifying…' : 'Save & Connect SMTP'}
+                </Btn>
+              </div>
+            </div>
           ) : null}
-          <Field label={channel === 'EMAIL' ? 'To (comma-separated)' : 'WhatsApp number'} required><TextIn value={to} onChange={(e) => { setTo(e.target.value); setConfirm(false); }} placeholder={channel === 'EMAIL' ? 'name@company.com' : '98250 12345'} /></Field>
+          <div>
+            <div className="mb-1 flex items-center justify-between gap-2">
+              <label className="text-xs font-medium text-[var(--ink)]">
+                Choose contact by name ({visibleContacts.length})
+              </label>
+              <div className="flex items-center gap-2">
+                {channel === 'WHATSAPP' && isServerConfigured ? (
+                  <button
+                    type="button"
+                    onClick={() => void syncWhatsappContacts()}
+                    disabled={syncingContacts}
+                    className="inline-flex items-center gap-1 text-[11px] font-medium text-[var(--navy)] hover:underline disabled:opacity-50"
+                  >
+                    <RefreshCw className={`h-3 w-3 ${syncingContacts ? 'animate-spin' : ''}`} />
+                    {syncingContacts ? 'Syncing…' : 'Sync phone contacts'}
+                  </button>
+                ) : null}
+                {selectedName ? (
+                  <span className="rounded bg-blue-50 px-2 py-0.5 text-[11px] font-medium text-[var(--navy)]">
+                    Selected: {selectedName}
+                  </span>
+                ) : null}
+              </div>
+            </div>
+            <TextIn
+              value={contactSearch}
+              onChange={(e) => setContactSearch(e.target.value)}
+              placeholder={channel === 'WHATSAPP' ? 'Search name, WhatsApp contact, or company…' : 'Search name, company, or email…'}
+              aria-label="Search contacts by name"
+            />
+            <div className="mt-1.5 max-h-44 overflow-y-auto rounded border border-[var(--border)] bg-white divide-y divide-[var(--border)]">
+              {visibleContacts.length ? visibleContacts.slice(0, 150).map((d) => {
+                const val = (channel === 'EMAIL' ? d.email : d.phone) ?? '';
+                const isSelected = selectedName === d.name && to.trim() === val.trim();
+                const badge = SOURCE_BADGE[d.source];
+                return (
+                  <button
+                    key={d.key}
+                    type="button"
+                    onClick={() => chooseRecipient(d)}
+                    className={`flex w-full items-center justify-between gap-2 px-3 py-1.5 text-left text-xs transition hover:bg-[var(--surface)] ${isSelected ? 'bg-blue-50/80' : ''}`}
+                  >
+                    <div className="min-w-0 flex-1">
+                      <div className="flex items-center gap-1.5">
+                        <span className="truncate font-medium text-[var(--ink)]">{d.name}</span>
+                        <span className={`shrink-0 rounded px-1.5 py-0.5 text-[10px] font-medium ${badge.cls}`}>{badge.label}</span>
+                      </div>
+                      <div className="truncate text-[11px] text-[var(--ink-muted)]">
+                        {[d.sub, val, d.lastAt ? dmy(d.lastAt) : null].filter(Boolean).join(' · ')}
+                      </div>
+                    </div>
+                    {isSelected ? <span className="shrink-0 text-[11px] font-semibold text-[var(--navy)]">Selected</span> : null}
+                  </button>
+                );
+              }) : (
+                <div className="px-3 py-2 text-xs text-[var(--ink-muted)]">
+                  {q
+                    ? `No contacts match "${contactSearch}". Enter the ${channel === 'EMAIL' ? 'email' : 'number'} below.`
+                    : channel === 'WHATSAPP'
+                      ? 'No saved WhatsApp or party contacts yet. Connect WhatsApp QR on Dashboard or add customer contacts, or enter a number below.'
+                      : 'No saved email contacts found. Enter an email address below.'}
+                </div>
+              )}
+            </div>
+          </div>
+          <Field label={channel === 'EMAIL' ? 'To (comma-separated)' : 'WhatsApp number'} required>
+            <TextIn
+              value={to}
+              onChange={(e) => { setTo(e.target.value); setSelectedName(null); setConfirm(false); }}
+              placeholder={channel === 'EMAIL' ? 'name@company.com' : '98250 12345'}
+            />
+          </Field>
           {channel === 'EMAIL' ? <>
             <Field label="Cc"><TextIn value={cc} onChange={(e) => setCc(e.target.value)} /></Field>
             <Field label="Subject"><TextIn value={subject} onChange={(e) => setSubject(e.target.value)} /></Field>
@@ -472,15 +708,19 @@ export function ConnectChannelModal({
   const saveEmail = async () => {
     setBusy('save'); setError('');
     try {
-      await api('/integrations/config', {
+      const res = await api<{ smtpVerified?: boolean; smtpError?: string }>('/integrations/config', {
         method: 'PUT',
         body: JSON.stringify({
           smtp: { host: smtp.host, port: Number(smtp.port) || 587, secure: smtp.secure, user: smtp.user, from: smtp.from || smtp.user, ...(smtp.pass ? { pass: smtp.pass } : {}) },
         }),
       });
-      toast.ok('Email (SMTP) connected');
       await loadEmail(smtp.from || smtp.user);
       onChanged();
+      if (res.smtpVerified === false) {
+        setError(`Saved, but SMTP connection failed: ${res.smtpError ?? 'Check username and App password'}`);
+      } else {
+        toast.ok('Email (SMTP) verified & connected');
+      }
     } catch (e) { setError((e as Error).message); } finally { setBusy(''); }
   };
 
@@ -653,6 +893,7 @@ export function ConnectChannelModal({
                     <Btn key={pr.label} size="xs" kind="ghost" onClick={() => setSmtp((p) => ({ ...p, host: pr.host, port: pr.port, secure: pr.secure }))}>{pr.label}</Btn>
                   ))}
                 </div>
+                <p className="text-[11px] text-[var(--ink-muted)]">For Gmail / Google Workspace: turn on 2-Step Verification → Google Account → Security → App passwords, then paste the 16-character password below.</p>
                 <div className="grid gap-3 sm:grid-cols-2">
                   <Field label="SMTP host" required><TextIn value={smtp.host} onChange={(e) => setSmtp({ ...smtp, host: e.target.value })} placeholder="smtp.gmail.com" /></Field>
                   <Field label="Port" required><TextIn value={smtp.port} onChange={(e) => setSmtp({ ...smtp, port: e.target.value.replace(/\D/g, '') })} placeholder="587" /></Field>

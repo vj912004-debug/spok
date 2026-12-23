@@ -85,14 +85,18 @@ export default function IntegrationsPage() {
   const saveSmtp = async () => {
     setBusy('smtp');
     try {
-      await api('/integrations/config', {
+      const res = await api<{ smtpVerified?: boolean; smtpError?: string }>('/integrations/config', {
         method: 'PUT',
         body: JSON.stringify({
-          smtp: { host: smtp.host, port: Number(smtp.port) || 587, secure: smtp.secure, user: smtp.user, from: smtp.from, ...(smtp.pass ? { pass: smtp.pass } : {}) },
+          smtp: { host: smtp.host, port: Number(smtp.port) || 587, secure: smtp.secure, user: smtp.user, from: smtp.from || smtp.user, ...(smtp.pass ? { pass: smtp.pass } : {}) },
         }),
       });
-      toast.ok('Email (SMTP) settings saved');
       await load();
+      if (res.smtpVerified === false) {
+        toast.error(`SMTP saved, but verification failed: ${res.smtpError ?? 'Check username and App password'}`);
+      } else {
+        toast.ok('Email (SMTP) verified & saved');
+      }
     } catch (e) { toast.error((e as Error).message); } finally { setBusy(''); }
   };
 

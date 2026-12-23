@@ -1,4 +1,4 @@
-import { existsSync, mkdirSync, rmSync } from 'node:fs';
+import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { join, resolve } from 'node:path';
 import { Injectable, Logger, OnModuleDestroy, OnModuleInit } from '@nestjs/common';
@@ -7,6 +7,9 @@ import makeWASocket, {
   DisconnectReason,
   fetchLatestBaileysVersion,
   useMultiFileAuthState,
+  type Chat,
+  type Contact,
+  type SignalKeyStore,
   type UserFacingSocketConfig,
   type WASocket,
 } from '@whiskeysockets/baileys';
@@ -17,6 +20,13 @@ const require = createRequire(import.meta.url);
 const QR = require('qrcode') as { toDataURL: (text: string, opts?: object) => Promise<string> };
 
 export type WaSessionState = 'disconnected' | 'connecting' | 'qr' | 'connected';
+
+export type WaContact = {
+  phone: string;
+  name: string;
+  jid: string;
+  lastChatAt?: number;
+};
 
 export type WaSessionStatus = {
   state: WaSessionState;
@@ -55,11 +65,22 @@ export class WhatsappSessionService implements OnModuleInit, OnModuleDestroy {
   private lastError: string | null = null;
   private updatedAt = Date.now();
   private connectingPromise: Promise<void> | null = null;
+  private syncContactsPromise: Promise<WaContact[]> | null = null;
+  private authKeys: SignalKeyStore | null = null;
   private manualClose = false;
   private reconnectTimer: NodeJS.Timeout | null = null;
+  private readonly waContacts = new Map<string, WaContact>();
+  private readonly lidToPhone = new Map<string, string>();
+  private saveContactsTimer: NodeJS.Timeout | null = null;
+
+  private get contactsFile() {
+    return join(this.authDir, 'wa-contacts.json');
+  }
 
   onModuleInit() {
     if (process.env.NODE_ENV === 'test') return;
+    this.loadSavedContacts();
+    this.loadLidMappingsFromDisk();
     if (existsSync(join(this.authDir, 'creds.json'))) {
       void this.startSession(false).catch((e: Error) => {
         this.log.warn(`Saved WhatsApp session restore failed: ${e.message}`);
@@ -69,6 +90,8 @@ export class WhatsappSessionService implements OnModuleInit, OnModuleDestroy {
 
   onModuleDestroy() {
     if (this.reconnectTimer) clearTimeout(this.reconnectTimer);
+    if (this.saveContactsTimer) clearTimeout(this.saveContactsTimer);
+    this.persistContactsNow();
     this.manualClose = true;
     try {
       void this.sock?.end(undefined)?.catch(() => undefined);
@@ -76,10 +99,46 @@ export class WhatsappSessionService implements OnModuleInit, OnModuleDestroy {
       // ignore socket teardown errors
     }
     this.sock = null;
+    this.authKeys = null;
   }
 
   isConnected(): boolean {
     return this.state === 'connected' && this.sock !== null;
+  }
+
+  getContacts(): WaContact[] {
+    return [...this.waContacts.values()]
+      .sort((a, b) => (b.lastChatAt ?? 0) - (a.lastChatAt ?? 0) || a.name.localeCompare(b.name))
+      .slice(0, 5000);
+  }
+
+  /**
+   * Forces a fresh snapshot sync of WhatsApp's `critical_unblock_low` app-state collection
+   * (where all saved phonebook contacts live) and waits briefly for `contacts.upsert` events.
+   */
+  async syncSavedContacts(forceSnapshot = true): Promise<WaContact[]> {
+    if (!this.isConnected() || !this.sock) return this.getContacts();
+    if (this.syncContactsPromise) return this.syncContactsPromise;
+    this.syncContactsPromise = (async () => {
+      try {
+        this.loadLidMappingsFromDisk();
+        if (forceSnapshot && this.authKeys) {
+          await this.authKeys.set({ 'app-state-sync-version': { critical_unblock_low: null } });
+        }
+        await this.sock!.resyncAppState(['critical_unblock_low'], forceSnapshot);
+        this.sock!.ev.flush?.();
+        // Allow buffered contact events to finish ingesting.
+        await new Promise((r) => setTimeout(r, 250));
+        this.persistContactsNow();
+        this.log.log(`Synced ${this.waContacts.size} WhatsApp contacts`);
+      } catch (e) {
+        this.log.warn(`WhatsApp contact sync failed: ${(e as Error).message}`);
+      } finally {
+        this.syncContactsPromise = null;
+      }
+      return this.getContacts();
+    })();
+    return this.syncContactsPromise;
   }
 
   getStatus(): WaSessionStatus {
@@ -122,6 +181,8 @@ export class WhatsappSessionService implements OnModuleInit, OnModuleDestroy {
     } catch {
       // ignore cleanup error
     }
+    this.waContacts.clear();
+    this.lidToPhone.clear();
     this.state = 'disconnected';
     this.qrDataUrl = null;
     this.phone = null;
@@ -197,6 +258,7 @@ export class WhatsappSessionService implements OnModuleInit, OnModuleDestroy {
         this.updatedAt = Date.now();
 
         const { state, saveCreds } = await useMultiFileAuthState(this.authDir);
+        this.authKeys = state.keys;
         const verRes = await fetchLatestBaileysVersion().catch(() => null);
         const version = verRes?.version;
 
@@ -205,13 +267,35 @@ export class WhatsappSessionService implements OnModuleInit, OnModuleDestroy {
           ...(version ? { version } : {}),
           browser: Browsers.macOS('Sumesh ERP'),
           logger: silentLogger,
-          syncFullHistory: false,
+          syncFullHistory: true,
           generateHighQualityLinkPreview: false,
         });
         this.sock = sock;
 
         sock.ev.on('creds.update', () => {
           void saveCreds();
+        });
+
+        sock.ev.on('lid-mapping.update', (m) => {
+          this.recordLidMapping(m.lid, m.pn);
+        });
+
+        sock.ev.on('messaging-history.set', ({ contacts, chats, lidPnMappings }) => {
+          for (const m of lidPnMappings ?? []) this.recordLidMapping(m.lid, m.pn);
+          this.ingestContacts(contacts);
+          this.ingestChats(chats);
+        });
+
+        sock.ev.on('contacts.upsert', (contacts) => {
+          this.ingestContacts(contacts);
+        });
+
+        sock.ev.on('contacts.update', (updates) => {
+          this.ingestContacts(updates);
+        });
+
+        sock.ev.on('chats.upsert', (chats) => {
+          this.ingestChats(chats);
         });
 
         sock.ev.on('connection.update', (update) => {
@@ -255,6 +339,9 @@ export class WhatsappSessionService implements OnModuleInit, OnModuleDestroy {
       this.lastError = null;
       this.updatedAt = Date.now();
       this.log.log(`WhatsApp connected${this.phone ? ` (${this.phone})` : ''}`);
+      if (this.waContacts.size === 0) {
+        void this.syncSavedContacts(true);
+      }
       return;
     }
 
@@ -271,6 +358,8 @@ export class WhatsappSessionService implements OnModuleInit, OnModuleDestroy {
         } catch {
           // ignore
         }
+        this.waContacts.clear();
+        this.lidToPhone.clear();
         this.state = 'disconnected';
         this.qrDataUrl = null;
         this.phone = null;
@@ -303,5 +392,107 @@ export class WhatsappSessionService implements OnModuleInit, OnModuleDestroy {
       this.lastError = err?.message ? `${err.message} — Click Refresh QR to try again.` : 'QR expired — click Refresh QR to generate a new code.';
       this.updatedAt = Date.now();
     }
+  }
+
+  private loadSavedContacts() {
+    try {
+      if (!existsSync(this.contactsFile)) return;
+      const raw = JSON.parse(readFileSync(this.contactsFile, 'utf8')) as WaContact[];
+      if (!Array.isArray(raw)) return;
+      for (const c of raw) {
+        if (c?.phone && c?.name) this.waContacts.set(c.phone, c);
+      }
+    } catch {
+      // ignore corrupt cache
+    }
+  }
+
+  private loadLidMappingsFromDisk() {
+    try {
+      if (!existsSync(this.authDir)) return;
+      for (const file of readdirSync(this.authDir)) {
+        const m = /^lid-mapping-(.+)_reverse\.json$/.exec(file);
+        if (!m?.[1]) continue;
+        const val = JSON.parse(readFileSync(join(this.authDir, file), 'utf8')) as string;
+        const digits = typeof val === 'string' ? val.replace(/\D/g, '') : '';
+        const lidUser = m[1].split(':')[0];
+        if (lidUser && digits.length >= 8 && digits.length <= 15) {
+          this.lidToPhone.set(`${lidUser}@lid`, digits);
+        }
+      }
+    } catch {
+      // ignore disk errors
+    }
+  }
+
+  private schedulePersistContacts() {
+    if (this.saveContactsTimer) return;
+    this.saveContactsTimer = setTimeout(() => {
+      this.saveContactsTimer = null;
+      this.persistContactsNow();
+    }, 1000);
+    this.saveContactsTimer.unref?.();
+  }
+
+  private persistContactsNow() {
+    try {
+      if (!existsSync(this.authDir)) return;
+      writeFileSync(this.contactsFile, JSON.stringify(this.getContacts()), 'utf8');
+    } catch {
+      // ignore disk write errors
+    }
+  }
+
+  private recordLidMapping(lid?: string, pn?: string) {
+    if (!lid || !pn) return;
+    const digits = this.digitsFromJid(pn);
+    const lidUser = lid.split('@')[0]?.split(':')[0];
+    if (digits && lidUser) this.lidToPhone.set(`${lidUser}@lid`, digits);
+  }
+
+  private digitsFromJid(val?: string | null): string | null {
+    if (!val || val.endsWith('@g.us') || val.includes('@broadcast') || val.includes('@newsletter')) return null;
+    if (val.endsWith('@lid')) {
+      const lidUser = val.split('@')[0]?.split(':')[0];
+      return lidUser ? this.lidToPhone.get(`${lidUser}@lid`) ?? null : null;
+    }
+    const base = val.split('@')[0]?.split(':')[0] ?? '';
+    const digits = base.replace(/\D/g, '');
+    return digits.length >= 8 && digits.length <= 15 ? digits : null;
+  }
+
+  private ingestContacts(list: Partial<Contact>[]) {
+    let changed = false;
+    for (const c of list) {
+      if (c.lid && c.phoneNumber) this.recordLidMapping(c.lid, c.phoneNumber);
+      const phone = this.digitsFromJid(c.phoneNumber) ?? this.digitsFromJid(c.id) ?? (c.lid ? this.lidToPhone.get(c.lid) ?? null : null);
+      if (!phone) continue;
+      const existing = this.waContacts.get(phone);
+      const label = c.name?.trim() || c.verifiedName?.trim() || c.notify?.trim() || existing?.name || phone;
+      const jid = `${phone}@s.whatsapp.net`;
+      if (!existing || (label !== phone && label !== existing.name)) {
+        this.waContacts.set(phone, { phone, name: label, jid, lastChatAt: existing?.lastChatAt });
+        changed = true;
+      }
+    }
+    if (changed) this.schedulePersistContacts();
+  }
+
+  private ingestChats(chats: Partial<Chat>[]) {
+    let changed = false;
+    for (const chat of chats) {
+      const phone = this.digitsFromJid(chat.id);
+      if (!phone) continue;
+      const tsRaw = chat.conversationTimestamp ? Number(chat.conversationTimestamp) : 0;
+      const lastChatAt = tsRaw > 0 ? (tsRaw < 1e12 ? tsRaw * 1000 : tsRaw) : undefined;
+      const existing = this.waContacts.get(phone);
+      const label = chat.name?.trim() || existing?.name || phone;
+      const nextTs = lastChatAt && (!existing?.lastChatAt || lastChatAt > existing.lastChatAt) ? lastChatAt : existing?.lastChatAt;
+      if (!existing || label !== existing.name || nextTs !== existing.lastChatAt) {
+        this.waContacts.set(phone, { phone, name: label, jid: `${phone}@s.whatsapp.net`, lastChatAt: nextTs });
+        changed = true;
+      }
+    }
+    if (changed) this.schedulePersistContacts();
   }
 }

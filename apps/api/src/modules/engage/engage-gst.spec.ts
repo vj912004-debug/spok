@@ -131,7 +131,19 @@ describe('IntegrationConfigService, MessagingGateway, EngageService & GstinLooku
     });
     expect(mailRes.mode).toBe('mailto');
     expect(mailRes.mailtoUrl).toContain('mailto:buyer@getco.in');
-    expect(notifCreate).toHaveBeenCalledTimes(2);
+
+    const gmailRes = await svc.send(ctx, 'QTN', 'd1', {
+      channel: 'EMAIL', to: 'buyer@getco.in', cc: 'cc@getco.in', subject: 'QTN 1', message: 'Hello', deliveryMethod: 'GMAIL_WEB',
+    });
+    expect(gmailRes.mode).toBe('gmail_web');
+    expect(gmailRes.gmailUrl).toContain('https://mail.google.com/mail/?view=cm&fs=1');
+
+    const outlookRes = await svc.send(ctx, 'QTN', 'd1', {
+      channel: 'EMAIL', to: 'buyer@getco.in', subject: 'QTN 1', message: 'Hello', deliveryMethod: 'OUTLOOK_WEB',
+    });
+    expect(outlookRes.mode).toBe('outlook_web');
+    expect(outlookRes.outlookUrl).toContain('https://outlook.office.com/mail/deeplink/compose');
+    expect(notifCreate).toHaveBeenCalledTimes(4);
   });
 
   it('fetches GSTIN details from live provider, local ERP fallback, and structural derivation', async () => {

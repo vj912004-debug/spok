@@ -2,7 +2,7 @@
 
 import Link from 'next/link';
 import { useCallback, useEffect, useState } from 'react';
-import { Eye, Mail, Phone } from 'lucide-react';
+import { Eye, Mail, MessageCircle, Phone } from 'lucide-react';
 import { DOC_TYPES } from '@sumesh/domain';
 import { api } from '@/lib/api';
 import { Btn, Empty, ErrorNote, PageHeader, dmy, inr } from '@/components/erp/kit';
@@ -15,7 +15,7 @@ export default function FollowUps() {
   const [rows, setRows] = useState<Row[] | null>(null);
   const [mine, setMine] = useState(true);
   const [error, setError] = useState('');
-  const [sendItem, setSendItem] = useState<Row | null>(null);
+  const [sendItem, setSendItem] = useState<{ row: Row; channel: 'EMAIL' | 'WHATSAPP' } | null>(null);
   const load = useCallback(() => { api<Row[]>(`/crm/follow-ups?mine=${mine}`).then(setRows).catch((e) => setError(e.message)); }, [mine]);
   useEffect(load, [load]);
   return (
@@ -41,7 +41,10 @@ export default function FollowUps() {
                     <div className="inline-flex items-center justify-end gap-1">
                       {r.phone ? <a href={`tel:${r.phone}`} title={`Call ${r.phone}`}><Btn size="xs" kind="ghost"><Phone className="h-3.5 w-3.5" /></Btn></a> : null}
                       {['QTN', 'SQ', 'RQ', 'PI'].includes(r.docType) ? (
-                        <Btn size="xs" kind="ghost" onClick={() => setSendItem(r)} title="Send via Email or WhatsApp"><Mail className="h-3.5 w-3.5" /></Btn>
+                        <>
+                          <Btn size="xs" kind="ghost" onClick={() => setSendItem({ row: r, channel: 'EMAIL' })} title="Send via E-mail"><Mail className="h-3.5 w-3.5" /></Btn>
+                          <Btn size="xs" kind="ghost" onClick={() => setSendItem({ row: r, channel: 'WHATSAPP' })} title="Send via WhatsApp" className="text-emerald-700 hover:bg-emerald-50 hover:text-emerald-800"><MessageCircle className="h-3.5 w-3.5" /></Btn>
+                        </>
                       ) : null}
                       <Link href={`${DOC_TYPES[r.docType]!.route}/${r.id}`}><Btn size="xs" kind="secondary"><Eye className="h-3 w-3" />Open</Btn></Link>
                     </div>
@@ -52,7 +55,7 @@ export default function FollowUps() {
           </table>
         </div>
       </div>
-      {sendItem ? <SendDocModal type={sendItem.docType} id={sendItem.id} onClose={() => setSendItem(null)} /> : null}
+      {sendItem ? <SendDocModal type={sendItem.row.docType} id={sendItem.row.id} initialChannel={sendItem.channel} onClose={() => setSendItem(null)} /> : null}
     </div>
   );
 }

@@ -37,6 +37,18 @@ export class MessagingGateway {
     };
   }
 
+  getWhatsappContacts() {
+    return this.waSession?.getContacts() ?? [];
+  }
+
+  isWhatsappSessionConnected() {
+    return this.waSession?.isConnected() ?? false;
+  }
+
+  async syncWhatsappContacts() {
+    return (await this.waSession?.syncSavedContacts(true)) ?? [];
+  }
+
   private transport(cfg: SmtpConfig): Transporter {
     const sig = `${cfg.host}:${cfg.port}:${cfg.secure}:${cfg.user}:${cfg.pass}`;
     if (!this.mailer || this.mailerSig !== sig) {
@@ -70,6 +82,17 @@ export class MessagingGateway {
       return { ok: true, mode: 'smtp', id: r.messageId ?? null };
     } catch (e) {
       return { ok: false, mode: 'smtp', id: null, error: (e as Error).message.slice(0, 300) };
+    }
+  }
+
+  async verifySmtp(): Promise<{ ok: boolean; error?: string }> {
+    const cfg = await this.config.getSmtpConfig();
+    if (!cfg.host) return { ok: false, error: 'SMTP host is not configured.' };
+    try {
+      await this.transport(cfg).verify();
+      return { ok: true };
+    } catch (e) {
+      return { ok: false, error: (e as Error).message.slice(0, 300) };
     }
   }
 

@@ -2,11 +2,12 @@
 
 import { useCallback, useEffect, useState } from 'react';
 import Link from 'next/link';
-import { Eye, Printer, Receipt } from 'lucide-react';
+import { Eye, Mail, MessageCircle, Printer, Receipt } from 'lucide-react';
 import { api, apiDownload } from '@/lib/api';
 import { useCompany } from '@/lib/company';
 import { dec, todayIst } from '@sumesh/domain';
 import { Btn, DateIn, Empty, ErrorNote, Field, PageHeader, dmy, inr } from '@/components/erp/kit';
+import { SendDocModal } from '@/components/erp/engage';
 import { toast } from '@/components/erp/toast';
 
 type Row = { rdcId: string; rdcNo: string; agreementNo: string | null; customer: string | null; start: string; billedUpTo: string | null; returnDate: string | null; onRent: boolean; periods: { from: string; to: string; days: number; final: boolean; amount: string }[] };
@@ -21,6 +22,7 @@ export default function RentBilling() {
   const [last, setLast] = useState<Run | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
+  const [sendModal, setSendModal] = useState<{ id: string; channel: 'EMAIL' | 'WHATSAPP' } | null>(null);
   const load = useCallback(() => { setError(''); api<Due>(`/rental/billing/due?asOf=${asOf}`).then(setDue).catch((e) => setError(e.message)); }, [asOf]);
   useEffect(load, [load]);
   const pending = due?.rows.reduce((n, r) => n + r.periods.length, 0) ?? 0;
@@ -69,6 +71,8 @@ export default function RentBilling() {
                   <td className="whitespace-nowrap px-3 py-1.5 text-right">
                     <div className="inline-flex items-center justify-end gap-1">
                       <Btn size="xs" kind="ghost" onClick={() => apiDownload(`/docs/RDC/${r.rdcId}/pdf`, { open: true }).catch((e) => toast.error(e.message))} title="Print challan PDF"><Printer className="h-3.5 w-3.5" /></Btn>
+                      <Btn size="xs" kind="ghost" onClick={() => setSendModal({ id: r.rdcId, channel: 'EMAIL' })} title="Send via E-mail"><Mail className="h-3.5 w-3.5" /></Btn>
+                      <Btn size="xs" kind="ghost" onClick={() => setSendModal({ id: r.rdcId, channel: 'WHATSAPP' })} title="Send via WhatsApp" className="text-emerald-700 hover:bg-emerald-50 hover:text-emerald-800"><MessageCircle className="h-3.5 w-3.5" /></Btn>
                       <Link href={`/rental/challans/${r.rdcId}`}><Btn size="xs" kind="secondary"><Eye className="h-3 w-3" />Open</Btn></Link>
                     </div>
                   </td>
@@ -78,6 +82,7 @@ export default function RentBilling() {
           </table>
         </div>
       </div>
+      {sendModal ? <SendDocModal type="RDC" id={sendModal.id} initialChannel={sendModal.channel} onClose={() => setSendModal(null)} /> : null}
     </div>
   );
 }
