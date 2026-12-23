@@ -87,6 +87,7 @@ export const MENU: MenuGroup[] = [
   ] },
   { key: 'tasks', label: 'Tasks', icon: 'tasks', items: [
     { label: 'Task list', href: '/tasks' },
+    { label: 'Employee & Worker Work', href: '/automation/tasks' },
   ] },
   { key: 'communications', label: 'Communications', icon: 'mail', items: [
     { label: 'Notifications', href: '/notifications' },
@@ -104,6 +105,24 @@ export const MENU: MenuGroup[] = [
   { key: 'ai', label: 'AI Assistant', icon: 'ai', items: [
     { label: 'AI assistant', href: '/assistant', perm: 'ai:view' },
     { label: 'Company knowledge', href: '/knowledge' },
+  ] },
+  { key: 'office_automation', label: 'AI & Office Automation', icon: 'bot', items: [
+    { label: 'AI Command Center', href: '/automation/command-center' },
+    { label: 'Claude AI Assistant', href: '/assistant', perm: 'ai:view' },
+    { label: 'Gmail & Email Management', href: '/automation/gmail' },
+    { label: 'WhatsApp Business', href: '/automation/whatsapp' },
+    { label: 'Smart Task Management', href: '/automation/tasks' },
+    { label: 'Calendar & Reminders', href: '/automation/calendar' },
+    { label: 'Tally ERP 9 Integration', href: '/automation/tally', perm: 'finance:view' },
+    { label: 'AI Financial Assistant', href: '/automation/finance-ai', perm: 'finance:view' },
+    { label: 'Shanti ERP Integration', href: '/automation/shanti', perm: 'purchase:view' },
+    { label: 'AI Reports & Analytics', href: '/automation/reports' },
+    { label: 'Office Knowledge Base', href: '/automation/knowledge' },
+    { label: 'Office AI Chatbot', href: '/automation/chatbot' },
+    { label: 'Workflow Automation', href: '/automation/workflows' },
+    { label: 'AI Approval Center', href: '/automation/approvals' },
+    { label: 'Integration Settings', href: '/automation/settings', perm: 'settings:view' },
+    { label: 'AI Activity & Audit Logs', href: '/automation/logs', perm: 'audit:view' },
   ] },
   { key: 'integrations', label: 'Integrations', icon: 'integrations', items: [
     { label: 'Integration status', href: '/integrations' },

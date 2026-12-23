@@ -89,7 +89,14 @@ function TasksInner() {
 
   return (
     <>
-      <PageHeader title="Tasks" sub="Assignments stay inside the ERP. Completing a task does not post stock, dispatch or accounting entries." actions={<Btn kind="primary" onClick={() => setShowForm((v) => !v)}>{showForm ? 'Close form' : 'New task'}</Btn>} />
+      <PageHeader
+        title="Tasks"
+        sub="Assignments stay inside the ERP. Completing a task does not post stock, dispatch or accounting entries."
+        actions={<>
+          <Link href="/automation/tasks"><Btn kind="secondary">Employee &amp; Worker Workboard →</Btn></Link>
+          <Btn kind="primary" onClick={() => setShowForm((v) => !v)}>{showForm ? 'Close form' : 'New task'}</Btn>
+        </>}
+      />
       <div className="space-y-3 p-4">
         <ErrorNote>{error}</ErrorNote>
         {showForm ? (

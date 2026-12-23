@@ -4,7 +4,7 @@ import Link from 'next/link';
 import { useEffect, useRef, useState } from 'react';
 import { usePathname, useRouter } from 'next/navigation';
 import {
-  BarChart3, BookOpen, Building2, CalendarCheck, CheckSquare, ChevronDown, ClipboardCheck, Cog, Factory, Handshake, Home,
+  BarChart3, BookOpen, Bot, Building2, CalendarCheck, CheckSquare, ChevronDown, ClipboardCheck, Cog, Factory, Handshake, Home,
   KeyRound, LayoutDashboard, LogOut, Mail, Menu as MenuIcon, Moon, PanelLeftClose, Plug, Plus, Search, Settings,
   Shield, ShoppingCart, Sparkles, Sun, Truck, UserRound, Users, Wallet, Warehouse, Wrench,
 } from 'lucide-react';
@@ -17,12 +17,13 @@ import { ToastHost } from '@/components/erp/toast';
 import { NotificationBell } from '@/components/erp/engage';
 import { ConnectionStatus } from '@/components/erp/connection-status';
 import { AiAssistantPanel } from '@/components/ai/ai-assistant-panel';
+import { FloatingAiButton } from '@/components/ai/floating-ai-button';
 import { useHotkeys } from '@/hooks/use-hotkeys';
 
 const ICONS: Record<string, React.ComponentType<{ className?: string }>> = {
   home: LayoutDashboard, workspace: Home, handshake: Handshake, sales: BookOpen, cart: ShoppingCart, warehouse: Warehouse,
   drafting: Cog, factory: Factory, quality: ClipboardCheck, key: KeyRound, wrench: Wrench, truck: Truck, wallet: Wallet,
-  users: Users, tasks: CheckSquare, mail: Mail, reports: BarChart3, ai: Sparkles, integrations: Plug, admin: Shield, settings: Settings,
+  users: Users, tasks: CheckSquare, mail: Mail, reports: BarChart3, ai: Sparkles, bot: Bot, integrations: Plug, admin: Shield, settings: Settings,
 };
 
 export function AppShell({ children }: { children: React.ReactNode }) {
@@ -230,6 +231,7 @@ function Shell({ children }: { children: React.ReactNode }) {
           </div>
         </div>
       ) : null}
+      {can('ai:view') && !ai ? <FloatingAiButton onClick={() => setAi(true)} /> : null}
       <CommandPalette open={palette} onClose={() => setPalette(false)} />
       <ToastHost />
     </div>

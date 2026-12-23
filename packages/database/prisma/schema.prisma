@@ -2359,7 +2359,17 @@ model UserTask {
   href         String?
   status       UserTaskStatus @default(PENDING)
   priority     String         @default("NORMAL")
+  department   String?
+  recurrence   String?
+  delayReason  String?
+  sourceType   String?
+  sourceRef    String?
+  subtasks     Json?
+  comments     Json?
+  attachments  Json?
   dueAt        DateTime?
+  reminderAt   DateTime?
+  escalatedAt  DateTime?
   completedAt  DateTime?
   assigneeId   String
   createdById  String?
@@ -3617,4 +3627,215 @@ model SyncOperation {
   createdAt   DateTime @default(now())
 
   @@index([userId, createdAt])
+}
+
+// ─────────────────────────────────────────────────────────────────────────
+// AI & OFFICE AUTOMATION EXTENSIONS (additive, non-destructive)
+// ─────────────────────────────────────────────────────────────────────────
+
+model OfficeEmailMessage {
+  id                 String    @id @default(cuid())
+  provider           String    @default("gmail")
+  externalId         String
+  threadId           String?
+  fromEmail          String
+  fromName           String?
+  toEmail            String
+  subject            String
+  snippet            String?
+  bodyText           String?
+  attachmentsMeta    Json?
+  receivedAt         DateTime
+  isUnread           Boolean   @default(true)
+  priority           String    @default("NORMAL")
+  needsReply         Boolean   @default(true)
+  repliedAt          DateTime?
+  aiSummary          String?
+  suggestedReply     String?
+  gmailDraftId       String?
+  templateCode       String?
+  assignedEmployeeId String?
+  linkedPartyType    String?
+  linkedPartyId      String?
+  linkedDocType      String?
+  linkedDocId        String?
+  status             String    @default("INBOX")
+  createdAt          DateTime  @default(now())
+  updatedAt          DateTime  @updatedAt
+
+  @@unique([provider, externalId])
+  @@index([receivedAt])
+  @@index([priority, needsReply])
+}
+
+model OfficeCalendarEvent {
+  id              String    @id @default(cuid())
+  provider        String    @default("erp")
+  externalId      String?
+  title           String
+  description     String?
+  location        String?
+  startAt         DateTime
+  endAt           DateTime
+  allDay          Boolean   @default(false)
+  recurrence      String?
+  attendeeIds     Json?
+  organizerId     String?
+  linkedDocType   String?
+  linkedDocId     String?
+  linkedPartyType String?
+  linkedPartyId   String?
+  reminderMinutes Int       @default(30)
+  reminderChannel String    @default("IN_APP")
+  reminderSentAt  DateTime?
+  status          String    @default("SCHEDULED")
+  createdAt       DateTime  @default(now())
+  updatedAt       DateTime  @updatedAt
+
+  @@index([startAt])
+  @@index([organizerId])
+}
+
+model WhatsappMessageLog {
+  id              String   @id @default(cuid())
+  direction       String
+  provider        String   @default("cloud_api")
+  wamid           String?  @unique
+  waPhone         String
+  contactName     String?
+  messageType     String   @default("text")
+  body            String
+  templateName    String?
+  status          String   @default("RECEIVED")
+  error           String?
+  linkedPartyType String?
+  linkedPartyId   String?
+  linkedDocType   String?
+  linkedDocId     String?
+  linkedTaskId    String?
+  actorUserId     String?
+  consentVerified Boolean  @default(false)
+  payload         Json?
+  createdAt       DateTime @default(now())
+  updatedAt       DateTime @updatedAt
+
+  @@index([waPhone, createdAt])
+  @@index([linkedTaskId])
+}
+
+model EmployeeWaConsent {
+  id          String    @id @default(cuid())
+  employeeId  String?
+  userId      String?
+  phone       String    @unique
+  consented   Boolean   @default(false)
+  consentedAt DateTime?
+  revokedAt   DateTime?
+  updatedById String?
+  createdAt   DateTime  @default(now())
+  updatedAt   DateTime  @updatedAt
+
+  @@index([userId])
+}
+
+model ExternalSyncRecord {
+  id          String   @id @default(cuid())
+  system      String
+  companyName String   @default("")
+  entityKind  String
+  externalKey String
+  displayName String?
+  erpEntityId String?
+  erpDocType  String?
+  payload     Json
+  syncedAt    DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  @@unique([system, companyName, entityKind, externalKey])
+  @@index([system, entityKind])
+}
+
+model ExternalSyncRun {
+  id          String    @id @default(cuid())
+  system      String
+  companyName String?
+  mode        String    @default("READ_ONLY")
+  status      String
+  recordCount Int       @default(0)
+  error       String?
+  summary     Json?
+  triggeredBy String?
+  startedAt   DateTime  @default(now())
+  finishedAt  DateTime?
+
+  @@index([system, startedAt])
+}
+
+model KnowledgeDoc {
+  id             String           @id @default(cuid())
+  title          String
+  category       String           @default("SOP")
+  module         String?
+  fileName       String
+  mimeType       String
+  storagePath    String
+  version        Int              @default(1)
+  status         String           @default("PENDING")
+  allowedRoles   Json?
+  isConfidential Boolean          @default(false)
+  uploadedById   String?
+  approvedById   String?
+  approvedAt     DateTime?
+  contentText    String?
+  createdAt      DateTime         @default(now())
+  updatedAt      DateTime         @updatedAt
+  chunks         KnowledgeChunk[]
+
+  @@index([status, category])
+}
+
+model KnowledgeChunk {
+  id         String       @id @default(cuid())
+  docId      String
+  chunkIndex Int
+  content    String
+  createdAt  DateTime     @default(now())
+  doc        KnowledgeDoc @relation(fields: [docId], references: [id], onDelete: Cascade)
+
+  @@index([docId, chunkIndex])
+}
+
+model ChatbotFeedback {
+  id              String   @id @default(cuid())
+  userId          String
+  question        String
+  answer          String
+  helpful         Boolean
+  incorrectReport Boolean  @default(false)
+  comment         String?
+  sources         Json?
+  createdAt       DateTime @default(now())
+
+  @@index([createdAt])
+}
+
+model AiApprovalItem {
+  id            String    @id @default(cuid())
+  actionType    String
+  title         String
+  summary       String
+  payload       Json
+  status        String    @default("PENDING")
+  companyId     String?
+  requestedById String?
+  decidedById   String?
+  decisionNote  String?
+  executedAt    DateTime?
+  executionRef  String?
+  error         String?
+  createdAt     DateTime  @default(now())
+  updatedAt     DateTime  @updatedAt
+
+  @@index([status, createdAt])
+  @@index([actionType, status])
 }
