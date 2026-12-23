@@ -27,6 +27,8 @@ export function NotificationBell() {
   const [unread, setUnread] = useState(0);
   const [items, setItems] = useState<Note[] | null>(null);
   const box = useRef<HTMLDivElement>(null);
+  const [mounted, setMounted] = useState(false);
+  useEffect(() => { setMounted(true); }, []);
   const poll = useCallback(() => { api<{ unread: number }>('/notifications/count').then((r) => setUnread(r.unread)).catch(() => undefined); }, []);
   useEffect(() => { poll(); const t = setInterval(poll, 60_000); return () => clearInterval(t); }, [poll]);
   useEffect(() => {
@@ -44,9 +46,9 @@ export function NotificationBell() {
   const readAll = async () => { await api('/notifications/read-all', { method: 'POST' }); setUnread(0); setItems((x) => x?.map((n) => ({ ...n, readAt: n.readAt ?? new Date().toISOString() })) ?? null); };
   return (
     <div ref={box} className="relative">
-      <button type="button" onClick={() => setOpen((o) => !o)} className="relative rounded p-1.5 text-[var(--ink-muted)] hover:bg-[var(--surface-muted)]" aria-label={`Notifications${unread ? `, ${unread} unread` : ''}`} title="Notifications">
+      <button type="button" onClick={() => setOpen((o) => !o)} className="relative rounded p-1.5 text-[var(--ink-muted)] hover:bg-[var(--surface-muted)]" aria-label={`Notifications${mounted && unread ? `, ${unread} unread` : ''}`} title="Notifications">
         <Bell className="h-4 w-4" />
-        {unread ? <span className="absolute -right-0.5 -top-0.5 min-w-4 rounded-full bg-red-600 px-1 text-center text-[10px] font-semibold leading-4 text-white">{unread > 99 ? '99+' : unread}</span> : null}
+        {mounted && unread ? <span className="absolute -right-0.5 -top-0.5 min-w-4 rounded-full bg-red-600 px-1 text-center text-[10px] font-semibold leading-4 text-white">{unread > 99 ? '99+' : unread}</span> : null}
       </button>
       {open ? (
         <div className="absolute right-0 top-9 z-[var(--z-modal)] w-80 rounded-md border border-[var(--border)] bg-white shadow-xl">

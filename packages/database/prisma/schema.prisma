@@ -106,6 +106,8 @@ model User {
   notificationPrefs   NotificationPreference?
   customerId          String?
   customer            Customer?                 @relation("PortalCustomer", fields: [customerId], references: [id], onDelete: SetNull)
+  vendorId            String?
+  vendor              Vendor?                   @relation("PortalVendor", fields: [vendorId], references: [id], onDelete: SetNull)
 
   serviceVans Warehouse[]   @relation("ServiceVanEngineer")
   companies   UserCompany[]
@@ -788,6 +790,7 @@ model Vendor {
   supplierBills     SupplierBill[]
 
   docs Doc[]
+  portalUsers User[] @relation("PortalVendor")
 
   @@index([companyName])
   @@index([gstin])
@@ -3576,4 +3579,42 @@ model StockBalance {
   warehouse Warehouse @relation(fields: [warehouseId], references: [id])
 
   @@unique([companyId, itemId, warehouseId])
+}
+
+/// Imported bank statement line. Matching is suggested and confirmed by an authorised user.
+model BankStatementLine {
+  id              String    @id @default(cuid())
+  companyId       String
+  bankAccountCode String
+  txnDate         DateTime
+  description     String
+  reference       String    @default("")
+  amount          Decimal   @db.Decimal(14, 2)
+  direction       String
+  status          String    @default("UNMATCHED")
+  matchedDocId    String?
+  matchedPayment  String?
+  importedById    String?
+  confirmedById   String?
+  confirmedAt     DateTime?
+  createdAt       DateTime  @default(now())
+  updatedAt       DateTime  @updatedAt
+
+  @@index([companyId, bankAccountCode, status])
+  @@index([companyId, txnDate])
+  @@unique([companyId, bankAccountCode, txnDate, amount, direction, description, reference])
+}
+
+/// Idempotency record for offline draft synchronisation.
+model SyncOperation {
+  id          String   @id @default(cuid())
+  operationId String   @unique
+  userId      String
+  docType     String
+  docId       String?
+  status      String
+  message     String?
+  createdAt   DateTime @default(now())
+
+  @@index([userId, createdAt])
 }

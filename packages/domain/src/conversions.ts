@@ -24,16 +24,18 @@ export const CONVERSIONS: Record<string, Conversion[]> = {
   JWC: [C('JWC', 'Receive back from job worker')],
   GE: [C('GRN', 'Receive goods (GRN)')],
   GRN: [C('IQC', 'Incoming QC'), C('PB', 'Pass purchase bill')],
+  STC: [C('STA', 'Create stock adjustment')],
+  IQC: [C('NCR', 'Raise non-conformance')],
   PB: [C('PDN', 'Raise debit note'), C('PAY', 'Pay vendor')],
   JC: [C('MIS', 'Issue material'), C('RWK', 'Rework note'), C('FAT', 'FAT report')],
   FAT: [C('TC', 'Generate test certificate'), C('RWK', 'Rework note (failed FAT)')],
   TC: [C('PL', 'Create packing list')],
   PL: [C('DC', 'Create delivery challan')],
-  DC: [C('TI', 'Create tax invoice')],
+  DC: [C('TI', 'Create tax invoice'), C('POD', 'Record proof of delivery')],
   TI: [C('ICR', 'Installation report'), C('RCPT', 'Record receipt'), C('CN', 'Raise credit note'), C('DN', 'Raise debit note')],
   RQ: [C('RA', 'Create rental agreement')],
-  RA: [C('SD', 'Record security deposit'), C('RDC', 'Dispatch machine (returnable DC)')],
-  RDC: [C('TI', 'Create rent invoice'), C('RRC', 'Return challan')],
+  RA: [C('SD', 'Record security deposit'), C('RDC', 'Dispatch machine (returnable DC)'), C('PDI', 'Pre-dispatch inspection')],
+  RDC: [C('TI', 'Create rent invoice'), C('RRC', 'Return challan'), C('RUS', 'Record usage')],
   RRC: [C('RIN', 'Return inspection')],
   RIN: [C('TI', 'Create damage invoice')],
   ST: [C('SQ', 'Create service quotation'), C('SVR', 'Visit report')],
@@ -57,7 +59,10 @@ export const SIDE_LANES: Record<string, string[]> = {
   GRN: ['IQC'],
   JC: ['MIS', 'RWK'],
   TI: ['ICR', 'CN', 'DN'],
-  RDC: ['TI'],
+  RDC: ['TI', 'RUS'],
+  RA: ['PDI'],
+  DC: ['POD'],
+  IQC: ['NCR'],
   SVR: ['OTR', 'MIS'],
   AMC: ['TI', 'ST'],
 };
@@ -66,7 +71,7 @@ export const MAIN_LANE = 'MAIN';
  * Targets that work on amounts, not quantities: a credit or debit note copies the invoice lines
  * for reference but never uses up their quantity (several price-difference notes are normal).
  */
-export const UNMETERED: Record<string, string[]> = { TI: ['CN', 'DN'], RDC: ['TI'], AMC: ['TI', 'ST'] };
+export const UNMETERED: Record<string, string[]> = { TI: ['CN', 'DN'], RDC: ['TI', 'RUS'], RA: ['PDI'], DC: ['POD'], IQC: ['NCR'], AMC: ['TI', 'ST'] };
 export const isMetered = (from: string, to: string) => !UNMETERED[from]?.includes(to);
 export const laneOf = (from: string, to: string): string => (SIDE_LANES[from]?.includes(to) ? to : MAIN_LANE);
 /** Lanes a source has: MAIN (if any target is in it) plus each side lane. */

@@ -21,7 +21,7 @@ export default function LoginPage() {
   const [submitting, setSubmitting] = useState(false);
 
   useEffect(() => {
-    if (!loading && user) router.replace('/dashboard');
+    if (!loading && user) router.replace(user.customerId || user.vendorId ? '/portal' : '/dashboard');
   }, [loading, user, router]);
 
   useEffect(() => {
@@ -34,7 +34,12 @@ export default function LoginPage() {
     setSubmitting(true);
     try {
       await login(email, password);
-      router.replace('/dashboard');
+      let portal = false;
+      try {
+        const cached = JSON.parse(localStorage.getItem('sumesh_user') || '{}') as { customerId?: string | null; vendorId?: string | null };
+        portal = !!(cached.customerId || cached.vendorId);
+      } catch { /* ignore */ }
+      router.replace(portal ? '/portal' : '/dashboard');
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Login failed');
     } finally {

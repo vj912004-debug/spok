@@ -43,18 +43,55 @@ export class LedgerService implements OnModuleInit {
     });
   }
 
-  /** Create the control accounts (idempotent; names of existing accounts are left as the user set them). */
+  /**
+   * Create the control accounts (idempotent; names of existing accounts are left as the user set them).
+   * When an existing account already uses the chart code, the control account is created under a
+   * separate code. The existing account keeps its own meaning and is not given the control key.
+   */
   async ensureChart() {
     for (const a of CHART) {
-      await this.prisma.ledgerAccount.upsert({
-        where: { systemKey: a.key }, update: {},
-        create: { code: a.code, name: a.name, accountType: a.type, systemKey: a.key, description: a.group },
-      }).catch(async () => {
-        // a user account already holds the code: attach the key to it
-        await this.prisma.ledgerAccount.update({ where: { code: a.code }, data: { systemKey: a.key } });
-      });
+      const keyed = await this.prisma.ledgerAccount.findUnique({ where: { systemKey: a.key }, select: { id: true } });
+      if (keyed) continue;
+      const taken = await this.prisma.ledgerAccount.findUnique({ where: { code: a.code }, select: { id: true, name: true } });
+      let code = a.code;
+      if (taken) {
+        if (taken.name.trim().toLowerCase() === a.name.trim().toLowerCase()) {
+          await this.prisma.ledgerAccount.update({ where: { id: taken.id }, data: { systemKey: a.key } });
+          continue;
+        }
+        let n = 1;
+        do {
+          code = `${a.code}-${n++}`;
+        } while (await this.prisma.ledgerAccount.findUnique({ where: { code }, select: { id: true } }));
+        this.log.warn(`Ledger code ${a.code} belongs to "${taken.name}". Control account ${a.name} was created as ${code}.`);
+      }
+      await this.prisma.ledgerAccount.create({ data: { code, name: a.name, accountType: a.type, systemKey: a.key, description: a.group } });
     }
     this.ids.clear();
+  }
+
+  /** Control keys held by accounts whose stored name differs from the chart name for that key. */
+  async chartConflicts() {
+    const keyed = await this.prisma.ledgerAccount.findMany({
+      where: { systemKey: { in: CHART.map((a) => a.key) } },
+      select: { id: true, code: true, name: true, accountType: true, systemKey: true, _count: { select: { journalLines: true } } },
+      orderBy: { code: 'asc' },
+    });
+    const norm = (s: string) => s.toLowerCase().replace(/[^a-z0-9]/g, '');
+    return keyed.flatMap((row) => {
+      const expected = CHART.find((a) => a.key === row.systemKey)!;
+      if (norm(row.name) === norm(expected.name) && row.accountType === expected.type) return [];
+      if (row.accountType === expected.type && /capital/i.test(row.name) && /capital/i.test(expected.name)) return [];
+      return [{
+        code: row.code,
+        name: row.name,
+        accountType: row.accountType,
+        systemKey: row.systemKey,
+        expectedName: expected.name,
+        expectedType: expected.type,
+        journalLines: row._count.journalLines,
+      }];
+    });
   }
 
   private async accountId(db: Tx | PrismaService, p: Posting): Promise<string> {

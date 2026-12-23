@@ -24,9 +24,11 @@ export function SalesExtras({ doc, reload }: { doc: Loaded; reload: () => Promis
   const showCredit = t === 'SO' && doc.customerId && ['DRAFT', 'SUBMITTED'].includes(doc.status);
   const showCrm = LOSABLE.has(t) && doc.status !== 'CANCELLED';
   const showAlloc = ['RCPT', 'TI', 'CN', 'DN', 'PAY', 'PB', 'PDN'].includes(t) && ['APPROVED', 'CLOSED'].includes(doc.status);
-  if (!showCredit && !showCrm && !showAlloc) return null;
+  const comparison = t === 'CPO' ? (data.poComparison as PoComparison | null | undefined) : undefined;
+  if (!showCredit && !showCrm && !showAlloc && !comparison) return null;
   return (
     <div className="space-y-3">
+      {comparison ? <PoComparisonPanel comparison={comparison} /> : null}
       {showCredit ? <CreditBanner customerId={doc.customerId!} value={doc.grandTotal} /> : null}
       {doc.stage === 'LOST' ? (
         <div className="rounded border border-red-200 bg-red-50 px-3 py-2 text-sm text-red-800">
@@ -38,6 +40,40 @@ export function SalesExtras({ doc, reload }: { doc: Loaded; reload: () => Promis
       {showCrm ? <CrmPanel doc={doc} reload={reload} /> : null}
       {showAlloc ? <AllocPanel doc={doc} reload={reload} /> : null}
     </div>
+  );
+}
+
+type PoComparison = { quotationNo: string; matched: boolean; differences: { line: string; field: string; quotation: string; po: string }[] };
+
+function PoComparisonPanel({ comparison }: { comparison: PoComparison }) {
+  if (comparison.matched) {
+    return (
+      <div role="status" className="rounded border border-emerald-200 bg-emerald-50 px-3 py-2 text-sm text-emerald-900">
+        Customer PO matches quotation {comparison.quotationNo} on quantity, rate, tax and description.
+      </div>
+    );
+  }
+  return (
+    <Panel title={`Differences from quotation ${comparison.quotationNo}`}>
+      <p className="mb-2 text-xs text-[var(--ink-muted)]">Resolve these differences with the customer or obtain approval before creating the sales order.</p>
+      <div className="overflow-x-auto">
+        <table className="w-full text-xs">
+          <thead className="bg-[var(--surface-muted)] text-left text-[10px] uppercase text-[var(--ink-muted)]">
+            <tr><th className="px-2 py-1">Line</th><th className="px-2 py-1">Difference</th><th className="px-2 py-1">Quotation</th><th className="px-2 py-1">Customer PO</th></tr>
+          </thead>
+          <tbody>
+            {comparison.differences.map((d, i) => (
+              <tr key={i} className="border-t border-[var(--border)]">
+                <td className="px-2 py-1">{d.line}</td>
+                <td className="px-2 py-1 font-medium text-amber-800">{d.field}</td>
+                <td className="px-2 py-1">{d.quotation}</td>
+                <td className="px-2 py-1">{d.po}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+    </Panel>
   );
 }
 

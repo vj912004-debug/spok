@@ -1,8 +1,41 @@
 import { describe, expect, it } from 'vitest';
-import { ageing, attendanceSummary, gstr1, gstr3b, leaveDays, postingFor, profitAndLoss, reversePosting, trialBalance, type GstDoc, type PostDoc } from '../src/ledger';
+import { ageing, attendanceSummary, balanceSheet, cashMovement, gstr1, gstr3b, leaveDays, postingFor, profitAndLoss, reversePosting, trialBalance, type GstDoc, type PostDoc } from '../src/ledger';
 
 const sum = (ls: { debit: string; credit: string }[], k: 'debit' | 'credit') => ls.reduce((s, l) => s + Number(l[k]), 0).toFixed(2);
 const base = (o: Partial<PostDoc>): PostDoc => ({ docType: 'TI', docNo: 'X', taxableTotal: '0', cgstTotal: '0', sgstTotal: '0', igstTotal: '0', grandTotal: '0', lines: [], ...o });
+
+describe('balance sheet and cash movement', () => {
+  it('balances assets against liabilities, equity and the accumulated result', () => {
+    const bs = balanceSheet([
+      { code: '1100', name: 'Bank', type: 'ASSET', debit: '1500', credit: '200' },
+      { code: '1200', name: 'Debtors', type: 'ASSET', debit: '590', credit: '0' },
+      { code: '2100', name: 'Creditors', type: 'LIABILITY', debit: '0', credit: '300' },
+      { code: '3000', name: 'Capital', type: 'EQUITY', debit: '0', credit: '1000' },
+      { code: '4100', name: 'Sales', type: 'INCOME', debit: '0', credit: '890' },
+      { code: '5100', name: 'Purchases', type: 'EXPENSE', debit: '300', credit: '0' },
+    ]);
+    expect(bs.totalAssets).toBe('1890.00');
+    expect(bs.retainedResult).toBe('590.00');
+    expect(bs.totalLiabilitiesAndEquity).toBe('1890.00');
+    expect(bs.balanced).toBe(true);
+  });
+  it('reports a difference when the underlying postings do not balance', () => {
+    const bs = balanceSheet([{ code: '1100', name: 'Bank', type: 'ASSET', debit: '10', credit: '0' }]);
+    expect(bs.balanced).toBe(false);
+    expect(bs.difference).toBe('10.00');
+  });
+  it('groups cash and bank movements by source', () => {
+    const m = cashMovement([
+      { source: 'RCPT', debit: '1000', credit: '0' },
+      { source: 'PAY', debit: '0', credit: '250.50' },
+      { source: 'RCPT', debit: '100', credit: '0' },
+    ]);
+    expect(m.inflow).toBe('1100.00');
+    expect(m.outflow).toBe('250.50');
+    expect(m.net).toBe('849.50');
+    expect(m.rows.find((r) => r.source === 'RCPT')?.inflow).toBe('1100.00');
+  });
+});
 
 describe('ledger postings', () => {
   it('rent invoice: debtors Dr, rent income Cr per machine, output GST Cr, round off', () => {

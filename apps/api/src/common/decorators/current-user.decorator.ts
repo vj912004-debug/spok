@@ -6,6 +6,8 @@ export type AuthUser = {
   roleId: string;
   roleCode: string;
   permissions: string[];
+  customerId?: string | null;
+  vendorId?: string | null;
 };
 
 export const CurrentUser = createParamDecorator(

@@ -24,8 +24,8 @@ async function bootstrap() {
   );
 
   const swagger = new DocumentBuilder()
-    .setTitle('Sumesh AI Assistant API')
-    .setDescription('AI Assistant & Auth REST API')
+    .setTitle('Sumesh Petroleum ERP 360° AI API')
+    .setDescription('ERP, accounting, portals and AI assistant REST API')
     .setVersion('1.0')
     .addBearerAuth()
     .build();

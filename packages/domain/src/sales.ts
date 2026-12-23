@@ -8,6 +8,47 @@ import { DomainError } from './errors';
 const D = (v: Decimal.Value | null | undefined) => new Decimal(v ?? 0);
 const m2 = (v: Decimal) => v.toDecimalPlaces(2, Decimal.ROUND_HALF_UP).toFixed(2);
 
+// ── customer PO compared with the approved quotation ───────────────────────
+export type CompareLine = {
+  id: string;
+  sourceLineId?: string | null;
+  itemId?: string | null;
+  description: string;
+  qty: Decimal.Value;
+  rate: Decimal.Value;
+  discountPct?: Decimal.Value | null;
+  taxRatePct?: Decimal.Value | null;
+};
+export type PoDifference = { line: string; field: 'Quantity' | 'Rate' | 'Tax' | 'Description' | 'Missing on PO' | 'Not on quotation'; quotation: string; po: string };
+export type PoComparison = { quotationNo: string; differences: PoDifference[]; matched: boolean };
+
+const netRate = (l: CompareLine) => D(l.rate).mul(new Decimal(100).sub(D(l.discountPct))).div(100);
+const norm = (s: string) => s.trim().toLowerCase().replace(/\s+/g, ' ');
+
+/** Differences between a customer PO and the quotation it was made from. */
+export function comparePoWithQuotation(quotationNo: string, quotation: CompareLine[], po: CompareLine[]): PoComparison {
+  const differences: PoDifference[] = [];
+  const used = new Set<string>();
+  for (const q of quotation) {
+    const p = po.find((x) => !used.has(x.id) && x.sourceLineId === q.id)
+      ?? po.find((x) => !used.has(x.id) && q.itemId && x.itemId === q.itemId)
+      ?? po.find((x) => !used.has(x.id) && norm(x.description) === norm(q.description));
+    if (!p) {
+      differences.push({ line: q.description, field: 'Missing on PO', quotation: D(q.qty).toString(), po: '—' });
+      continue;
+    }
+    used.add(p.id);
+    if (!D(p.qty).eq(D(q.qty))) differences.push({ line: q.description, field: 'Quantity', quotation: D(q.qty).toString(), po: D(p.qty).toString() });
+    if (!netRate(p).toDecimalPlaces(2).eq(netRate(q).toDecimalPlaces(2))) differences.push({ line: q.description, field: 'Rate', quotation: m2(netRate(q)), po: m2(netRate(p)) });
+    if (!D(p.taxRatePct).eq(D(q.taxRatePct))) differences.push({ line: q.description, field: 'Tax', quotation: `${D(q.taxRatePct).toString()}%`, po: `${D(p.taxRatePct).toString()}%` });
+    if (norm(p.description) !== norm(q.description)) differences.push({ line: q.description, field: 'Description', quotation: q.description, po: p.description });
+  }
+  for (const p of po) {
+    if (!used.has(p.id)) differences.push({ line: p.description, field: 'Not on quotation', quotation: '—', po: D(p.qty).toString() });
+  }
+  return { quotationNo, differences, matched: differences.length === 0 };
+}
+
 // ── credit limit ────────────────────────────────────────────────────────────
 export type CreditMode = 'WARN' | 'BLOCK' | 'OFF';
 export type CreditResult = {

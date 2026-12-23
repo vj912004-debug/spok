@@ -1,4 +1,14 @@
-# Deployment — Sumesh Petroleum ERP + CRM
+# Deployment — Sumesh Petroleum ERP 360° AI
+
+## Transformation upgrade notes
+
+- Upgrade with `npm run db:deploy`. The transformation migration `20261222120000_portals_reconciliation_sync` adds the vendor portal link, bank statement lines and synchronisation records without dropping tables.
+- Take a database backup before upgrading. A JSON export of the development database from before the transformation is in `backups/db-2026-12-22-before-transformation`.
+- Vendor portal access requires a user linked to a vendor through `vendorId`.
+- After upgrade, open Accounts → Balance sheet and review any ledger account mapping warnings with the accountant.
+- Integration status is available at `/integrations`. External services remain disconnected until their credentials are configured.
+- Migration details are in `docs/MIGRATION_PLAN.md`.
+
 
 This guide takes the system from a fresh server to a running ERP, and then to a cut-over from ST-ERP.
 

@@ -15,6 +15,7 @@ import { FinanceModule } from './modules/finance/finance.module.js';
 import { EngageModule } from './modules/engage/engage.module.js';
 import { ImportModule } from './modules/import/import.module.js';
 import { AssistantModule } from './modules/assistant/assistant.module.js';
+import { WorkspaceModule } from './modules/workspace/workspace.module.js';
 
 @Module({
   imports: [
@@ -33,6 +34,7 @@ import { AssistantModule } from './modules/assistant/assistant.module.js';
     EngageModule,
     AssistantModule,
     ImportModule,
+    WorkspaceModule,
     AiModule,
   ],
 })

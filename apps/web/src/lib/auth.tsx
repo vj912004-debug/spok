@@ -19,6 +19,7 @@ export type AuthProfile = {
   role: { id: string; code: string; name: string };
   permissions: string[];
   customerId?: string | null;
+  vendorId?: string | null;
 };
 
 type AuthContextValue = {

@@ -26,7 +26,7 @@ export type FieldDef = {
   help?: string;
 };
 
-export type LineFieldDef = { key: string; label: string; kind: 'text' | 'number' | 'money' | 'machine' | 'date' | 'select'; options?: { value: string; label: string }[] };
+export type LineFieldDef = { key: string; label: string; kind: 'text' | 'number' | 'money' | 'machine' | 'date' | 'select'; options?: { value: string; label: string }[]; readOnly?: boolean };
 
 export type DocFormDef = {
   party: 'customer' | 'vendor' | 'none';
@@ -104,6 +104,21 @@ export const DOC_FORMS: Record<string, DocFormDef> = {
       NOTES,
     ],
   },
+  TND: {
+    party: 'customer', lines: false, tax: false,
+    fields: [
+      REF('Tender reference'),
+      { key: 'subject', label: 'Tender title', kind: 'text', col: 'subject', span: 2, required: true },
+      { key: 'dueDate', label: 'Submission deadline', kind: 'date', col: 'dueDate', required: true },
+      { key: 'scope', label: 'Scope', kind: 'textarea', span: 4, required: true },
+      { key: 'technicalRequirements', label: 'Technical requirements', kind: 'textarea', span: 4 },
+      { key: 'commercialRequirements', label: 'Commercial requirements', kind: 'textarea', span: 4 },
+      { key: 'emd', label: 'Security deposit / EMD', kind: 'money' },
+      { key: 'assignedToId', label: 'Assigned owner', kind: 'user' },
+      { key: 'submissionStatus', label: 'Submission status', kind: 'select', options: o(['PREPARING', 'Preparing'], ['SUBMITTED', 'Submitted'], ['WON', 'Won'], ['LOST', 'Lost'], ['CANCELLED', 'Withdrawn']) },
+      NOTES,
+    ],
+  },
   QTN: {
     party: 'customer', lines: true, tax: true, termsCode: 'QTN-STD',
     fields: [
@@ -171,8 +186,17 @@ export const DOC_FORMS: Record<string, DocFormDef> = {
     party: 'vendor', lines: true, tax: true, termsCode: 'PO-STD',
     fields: [
       { key: 'kind', label: 'PO type', kind: 'select', col: 'kind', options: o(['NORMAL', 'Normal'], ['JOB_WORK', 'Job work']), required: true },
-      REF('Vendor quote ref.'), { key: 'dueDate', label: 'Delivery date', kind: 'date', col: 'dueDate', required: true },
-      WH('Deliver to'), { key: 'paymentTerms', label: 'Payment terms', kind: 'text', span: 2 }, TERMS, NOTES,
+      REF('Qtn. no.'), REF_DATE('Qtn. date'), { key: 'dueDate', label: 'Del date', kind: 'date', col: 'dueDate', required: true },
+      WH('Deliver to'),
+      { key: 'kindAttn', label: 'Kind attn.', kind: 'text', help: 'Leave blank to print the vendor contact person' },
+      { key: 'reference', label: 'Reference', kind: 'text' },
+      { key: 'gstTerms', label: 'Terms: GST', kind: 'text', span: 2, help: 'Printed on the terms page, e.g. 18% Extra/ At Actual at the time of billing' },
+      { key: 'deliveryTerms', label: 'Terms: Delivery', kind: 'text', span: 2 },
+      { key: 'paymentTerms', label: 'Terms: Payment', kind: 'text', span: 2 },
+      { key: 'otherTerms', label: 'Terms: Others', kind: 'text', span: 2 },
+      { key: 'preparedBy', label: 'Prepared by', kind: 'text', help: 'Leave blank to print the name of the user who created the purchase order' },
+      { key: 'authorisedBy', label: 'Authorised by', kind: 'text', help: 'Leave blank to print the name of the user who approved the purchase order' },
+      TERMS, NOTES,
     ],
   },
   GE: {
@@ -204,7 +228,41 @@ export const DOC_FORMS: Record<string, DocFormDef> = {
       WH('Store'), { key: 'process', label: 'Process', kind: 'text', help: 'e.g. machining, galvanising' }, { key: 'expectedReturn', label: 'Expected return', kind: 'date' }, NOTES,
     ],
   },
-  STR: { party: 'none', lines: true, tax: false, fields: [WH('From location'), { key: 'toWarehouseId', label: 'To location', kind: 'warehouse', col: 'toWarehouseId', required: true }, NOTES] },
+  STR: { party: 'none', lines: true, tax: false, fields: [WH('From location'), { key: 'toWarehouseId', label: 'To location', kind: 'warehouse', col: 'toWarehouseId', required: true }, { key: 'transportRef', label: 'Transport reference', kind: 'text' }, NOTES] },
+  STC: {
+    party: 'none', lines: true, tax: false, linesLabel: 'Counted items (Qty is the counted quantity)',
+    lineFields: [
+      { key: 'bookQty', label: 'Book qty', kind: 'number', readOnly: true },
+      { key: 'difference', label: 'Difference', kind: 'number', readOnly: true },
+      { key: 'recount', label: 'Recount', kind: 'select', options: o(['NO', 'No'], ['YES', 'Recount needed']) },
+    ],
+    fields: [WH('Store counted'), { key: 'countedBy', label: 'Counted by', kind: 'text', required: true }, NOTES],
+  },
+  STA: {
+    party: 'none', lines: true, tax: false, linesLabel: 'Adjustments (Qty is the adjustment quantity)',
+    lineFields: [
+      { key: 'direction', label: 'Direction', kind: 'select', options: o(['INCREASE', 'Increase'], ['DECREASE', 'Decrease']) },
+      { key: 'bookQty', label: 'Book qty', kind: 'number', readOnly: true },
+    ],
+    fields: [
+      WH('Store'),
+      REF('Stock count reference'),
+      { key: 'reason', label: 'Adjustment reason', kind: 'textarea', span: 4, required: true },
+      { key: 'evidence', label: 'Supporting evidence', kind: 'text', span: 2 },
+      NOTES,
+    ],
+  },
+  SCP: {
+    party: 'none', lines: true, tax: false, linesLabel: 'Scrapped items',
+    lineFields: [{ key: 'recoverableValue', label: 'Recoverable value', kind: 'money' }],
+    fields: [
+      WH('Scrap from'),
+      REF('Production or inventory reference'),
+      { key: 'reason', label: 'Scrap reason', kind: 'textarea', span: 4, required: true },
+      { key: 'disposal', label: 'Disposal method', kind: 'select', options: o(['', 'Not decided'], ['SALE', 'Sale to scrap buyer'], ['DISPOSE', 'Disposal'], ['REUSE', 'Reuse as material']) },
+      NOTES,
+    ],
+  },
   PB: {
     party: 'vendor', lines: true, tax: true,
     fields: [REF('Vendor bill no.'), REF_DATE('Bill date'), { key: 'dueDate', label: 'Due date', kind: 'date', col: 'dueDate' }, { key: 'reverseCharge', label: 'Reverse charge', kind: 'checkbox', col: 'reverseCharge' }, { key: 'tdsSection', label: 'TDS section', kind: 'select', options: o(['', 'None'], ['194C', '194C contractor'], ['194J', '194J professional'], ['194Q', '194Q purchase of goods']) }, NOTES],
@@ -243,10 +301,53 @@ export const DOC_FORMS: Record<string, DocFormDef> = {
     ],
   },
   TC: { party: 'customer', lines: false, tax: false, fields: [MACHINE(true), { key: 'warrantyMonths', label: 'Warranty (months)', kind: 'number', required: true }, NOTES] },
+  NCR: {
+    party: 'none', lines: false, tax: false,
+    fields: [
+      REF('Related inspection'),
+      MACHINE(false, 'Item or machine serial'),
+      { key: 'failure', label: 'Failure description', kind: 'textarea', span: 4, required: true },
+      { key: 'rejectedQty', label: 'Rejected quantity', kind: 'number' },
+      { key: 'rootCause', label: 'Root cause', kind: 'textarea', span: 4 },
+      { key: 'disposition', label: 'Proposed disposition', kind: 'select', options: o(['', 'To be decided'], ['REWORK', 'Rework'], ['SCRAP', 'Scrap'], ['RETURN', 'Return to vendor'], ['USE_AS_IS', 'Use as is, with approval']) },
+      { key: 'responsible', label: 'Responsible employee', kind: 'text' },
+      { key: 'correctiveAction', label: 'Corrective action', kind: 'textarea', span: 4 },
+      { key: 'dueDate', label: 'Target date', kind: 'date', col: 'dueDate' },
+      { key: 'retest', label: 'Retest result', kind: 'text', span: 2 },
+      NOTES,
+    ],
+  },
+  CAL: {
+    party: 'none', lines: false, tax: false,
+    fields: [
+      REF('Instrument ID'),
+      { key: 'instrumentType', label: 'Instrument type', kind: 'text', required: true },
+      { key: 'serialNo', label: 'Serial number', kind: 'text' },
+      { key: 'provider', label: 'Calibration provider', kind: 'text' },
+      { key: 'calibratedOn', label: 'Calibration date', kind: 'date', required: true },
+      { key: 'dueDate', label: 'Next due date', kind: 'date', col: 'dueDate', required: true },
+      { key: 'certificate', label: 'Calibration certificate', kind: 'text' },
+      { key: 'result', label: 'Status', kind: 'select', options: o(['PASSED', 'Passed'], ['FAILED', 'Failed'], ['LIMITED', 'Passed with limitations']), required: true },
+      { key: 'observations', label: 'Observations', kind: 'textarea', span: 4 },
+      NOTES,
+    ],
+  },
   PL: { party: 'customer', lines: true, tax: false, lineFields: [{ key: 'boxNo', label: 'Box', kind: 'text' }, { key: 'grossKg', label: 'Gross kg', kind: 'number' }], fields: [SITE, NOTES] },
   DC: {
     party: 'customer', lines: true, tax: true, stock: -1,
     fields: [WH('Dispatch from'), SITE, { key: 'vehicleNo', label: 'Vehicle no.', kind: 'text' }, { key: 'transporter', label: 'Transporter', kind: 'text' }, { key: 'lrNo', label: 'LR no.', kind: 'text' }, NOTES],
+  },
+  POD: {
+    party: 'customer', lines: true, tax: false, linesLabel: 'Delivered items (Qty is the delivered quantity)',
+    lineFields: [{ key: 'condition', label: 'Condition', kind: 'select', options: o(['GOOD', 'Good'], ['DAMAGED', 'Damaged'], ['SHORT', 'Short']) }],
+    fields: [
+      REF('Shipment / challan no.'),
+      { key: 'deliveredOn', label: 'Actual delivery date', kind: 'date', required: true },
+      { key: 'receivedBy', label: 'Receiving person', kind: 'text', required: true },
+      { key: 'shortageNotes', label: 'Shortage or damage notes', kind: 'textarea', span: 4 },
+      { key: 'acknowledged', label: 'Customer acknowledgement received', kind: 'checkbox' },
+      NOTES,
+    ],
   },
   ICR: {
     party: 'customer', lines: false, tax: false,
@@ -287,12 +388,80 @@ export const DOC_FORMS: Record<string, DocFormDef> = {
     ],
   },
   SD: { party: 'customer', lines: false, tax: false, fields: [{ key: 'amount', label: 'Deposit amount', kind: 'money', required: true }, { key: 'kind', label: 'Entry', kind: 'select', col: 'kind', options: o(['RECEIVED', 'Received'], ['REFUNDED', 'Refunded'], ['ADJUSTED', 'Adjusted against invoice']), required: true }, REF('Cheque / UTR no.'), NOTES] },
-  RDC: { party: 'customer', lines: true, tax: false, fields: [SITE, WH('Dispatch from (rental yard)'), { key: 'vehicleNo', label: 'Vehicle no.', kind: 'text' }, { key: 'dispatchDate', label: 'Dispatch date', kind: 'date', required: true }, NOTES] },
+  RDC: {
+    party: 'customer', lines: true, tax: false,
+    lineFields: [{ key: 'itemCode', label: 'Item code', kind: 'text' }],
+    fields: [
+      SITE, WH('Dispatch from (rental yard)'),
+      { key: 'dispatchDate', label: 'Dispatch date', kind: 'date', required: true },
+      { key: 'kindAttn', label: 'Kind attn.', kind: 'text' },
+      { key: 'buyerPhone', label: 'Buyer phone no.', kind: 'text', help: 'Leave blank to print the customer phone number' },
+      { key: 'consigneeName', label: "Consignee's name", kind: 'text', help: 'Leave blank to print the buyer name' },
+      { key: 'consigneeAddress', label: "Consignee's address", kind: 'textarea', span: 2, help: 'Leave blank to print the site or shipping address' },
+      { key: 'operatorName', label: "Company's operator name", kind: 'text' },
+      { key: 'driverDetails', label: "Driver's details", kind: 'text' },
+      { key: 'transporter', label: 'Transporter', kind: 'text' },
+      { key: 'vehicleNo', label: 'Vehicle no.', kind: 'text' },
+      { key: 'lrNo', label: 'L.R. no.', kind: 'text' },
+      { key: 'lrDate', label: 'L.R. date', kind: 'date' },
+      { key: 'preparedBy', label: 'Prepared by', kind: 'text', help: 'Leave blank to print the name of the user who created the challan' },
+      { key: 'receivedBy', label: 'Received by', kind: 'text' },
+      NOTES,
+    ],
+  },
   RRC: { party: 'customer', lines: true, tax: false, fields: [WH('Returned to'), { key: 'returnDate', label: 'Return date', kind: 'date', required: true }, { key: 'hourMeter', label: 'Hour meter reading', kind: 'number' }, NOTES] },
   RIN: {
     party: 'customer', lines: true, tax: false, linesLabel: 'Checklist',
     lineFields: [{ key: 'result', label: 'Result', kind: 'select', options: o(['OK', 'OK'], ['DAMAGED', 'Damaged'], ['MISSING', 'Missing']) }, { key: 'damageCost', label: 'Damage cost', kind: 'money' }],
     fields: [MACHINE(true), { key: 'inspector', label: 'Inspected by', kind: 'text' }, NOTES],
+  },
+  PDI: {
+    party: 'customer', lines: true, tax: false, linesLabel: 'Accessories checklist',
+    lineFields: [{ key: 'result', label: 'Result', kind: 'select', options: o(['OK', 'OK'], ['DAMAGED', 'Damaged'], ['MISSING', 'Missing']) }],
+    fields: [
+      MACHINE(true),
+      REF('Rental contract'),
+      { key: 'condition', label: 'Equipment condition', kind: 'select', options: o(['GOOD', 'Good'], ['FAIR', 'Fair'], ['NEEDS_REPAIR', 'Needs repair']), required: true },
+      { key: 'meter', label: 'Meter reading', kind: 'number' },
+      { key: 'existingDamage', label: 'Existing damage', kind: 'textarea', span: 4 },
+      { key: 'inspector', label: 'Inspector', kind: 'text' },
+      { key: 'release', label: 'Release status', kind: 'select', options: o(['HOLD', 'Hold'], ['RELEASED', 'Released for dispatch']), required: true },
+      NOTES,
+    ],
+  },
+  RUS: {
+    party: 'customer', lines: false, tax: false,
+    fields: [
+      MACHINE(true),
+      REF('Rental contract'),
+      { key: 'usageDate', label: 'Usage date', kind: 'date', required: true },
+      { key: 'openingMeter', label: 'Opening meter', kind: 'number', required: true },
+      { key: 'closingMeter', label: 'Closing meter', kind: 'number', required: true },
+      { key: 'operatingHours', label: 'Operating hours', kind: 'number', help: 'Calculated from the meter readings when both are entered.' },
+      { key: 'idleHours', label: 'Idle hours', kind: 'number' },
+      { key: 'downtimeHours', label: 'Downtime hours', kind: 'number' },
+      { key: 'downtimeReason', label: 'Downtime reason', kind: 'text', span: 2 },
+      { key: 'operator', label: 'Operator', kind: 'text' },
+      { key: 'confirmed', label: 'Customer confirmation received', kind: 'checkbox' },
+      NOTES,
+    ],
+  },
+  MNT: {
+    party: 'none', lines: true, tax: false, linesLabel: 'Materials used',
+    fields: [
+      MACHINE(true),
+      { key: 'kind', label: 'Maintenance type', kind: 'select', col: 'kind', options: o(['PREVENTIVE', 'Preventive'], ['BREAKDOWN', 'Breakdown repair'], ['INSPECTION', 'Inspection']), required: true },
+      { key: 'issue', label: 'Issue', kind: 'textarea', span: 4, required: true },
+      { key: 'scheduledDate', label: 'Scheduled date', kind: 'date' },
+      { key: 'technician', label: 'Technician', kind: 'text' },
+      { key: 'labourHours', label: 'Labour hours', kind: 'number' },
+      { key: 'downtimeHours', label: 'Downtime hours', kind: 'number' },
+      { key: 'repairDetails', label: 'Repair details', kind: 'textarea', span: 4 },
+      { key: 'testResult', label: 'Test result', kind: 'text', span: 2 },
+      { key: 'nextMaintenance', label: 'Next maintenance date', kind: 'date' },
+      { key: 'release', label: 'Release', kind: 'select', options: o(['BLOCKED', 'Keep blocked for maintenance'], ['RELEASED', 'Release for use']), required: true },
+      NOTES,
+    ],
   },
   // ── Service ──
   ST: {

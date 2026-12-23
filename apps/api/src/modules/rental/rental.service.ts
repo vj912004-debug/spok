@@ -140,6 +140,14 @@ export class RentalService implements OnModuleInit, OnModuleDestroy {
           const clash = await this.bookingClash(tx, m.id, String(d.dispatchDate), null, raId);
           const issue = rentalDispatchIssue({ serial: m.serialNumber ?? m.equipmentCode, status: m.status, ownershipType: m.ownershipType, warehouseKind: m.warehouse?.kind ?? null, bookedByOther: clash?.docNo ?? null });
           if (issue) throw new BusinessError(issue);
+          const linked = await tx.documentLink.findMany({ where: { parentType: 'RA', parentId: raId, childType: 'PDI' }, select: { childId: true } });
+          if (linked.length) {
+            const pdi = await tx.doc.findFirst({
+              where: { id: { in: linked.map((x) => x.childId) }, companyId: doc.companyId, docType: 'PDI', machineId: m.id, status: { in: ['APPROVED', 'CLOSED'] } },
+              orderBy: [{ approvedAt: 'desc' }, { createdAt: 'desc' }],
+            });
+            if (pdi && dataOf(pdi).release === 'HOLD') throw new BusinessError(`Pre-dispatch inspection ${pdi.docNo} holds machine ${m.serialNumber ?? m.equipmentCode}. Release it on an approved inspection before dispatch.`);
+          }
         }
       },
       onApproved: async (tx, ctx, doc) => {
@@ -235,6 +243,80 @@ export class RentalService implements OnModuleInit, OnModuleDestroy {
         const m = await tx.machine.findUniqueOrThrow({ where: { id: doc.machineId } });
         if (m.status === 'RETURNED') await tx.machine.update({ where: { id: m.id }, data: { status: bad.length ? 'DAMAGED' : 'AVAILABLE' } });
         await this.timeline.record(tx, m.id, { eventType: bad.length ? 'MAINTENANCE' : 'STATUS', title: bad.length ? `Return inspection: ${bad.length} item(s) damaged / missing (${doc.docNo})` : `Return inspection OK — available for rent (${doc.docNo})`, detail: bad.map((l) => `${l.description}: ${String(dataOf(l).result).toLowerCase()}`).join('; ') || null, docType: 'RIN', docId: doc.id, docNo: doc.docNo, actorId: ctx.user.id });
+      },
+    });
+
+    this.engine.register('PDI', {
+      mapConvert: (_tx, _ctx, src, target, input) => {
+        if (target !== 'PDI' || src.docType !== 'RA') return;
+        const f = input.fields ?? (input.fields = {});
+        f.machineId ??= src.lines.find((l) => l.machineId)?.machineId;
+        f.refNo = src.docNo;
+        input.lines = DEFAULT_CHECKLIST.map((c) => ({ description: c, qty: '1', rate: '0', taxRatePct: 0, data: { result: 'OK' } }));
+      },
+      onSubmit: (_tx, _ctx, doc) => {
+        const d = dataOf(doc);
+        const bad = doc.lines.some((l) => dataOf(l).result && dataOf(l).result !== 'OK');
+        if (d.release === 'RELEASED' && (bad || d.condition === 'NEEDS_REPAIR')) {
+          return [{ reason: `Pre-dispatch inspection ${doc.docNo} releases equipment with recorded damage or a repair need`, roles: ['DIRECTOR'] }];
+        }
+      },
+    });
+
+    this.engine.register('RUS', {
+      mapConvert: (_tx, _ctx, src, target, input) => {
+        if (target !== 'RUS' || src.docType !== 'RDC') return;
+        const f = input.fields ?? (input.fields = {});
+        f.machineId ??= src.lines.find((l) => l.machineId)?.machineId;
+        f.refNo = src.docNo;
+        f.usageDate ??= todayIst();
+      },
+      beforeSave: (_tx, _ctx, _type, input, existing) => {
+        const fields = { ...((existing?.data as Record<string, unknown> | null) ?? {}), ...(input.fields ?? {}) };
+        if (fields.openingMeter === undefined || fields.openingMeter === '' || fields.openingMeter === null) return;
+        if (fields.closingMeter === undefined || fields.closingMeter === '' || fields.closingMeter === null) return;
+        const opening = dec(String(fields.openingMeter));
+        const closing = dec(String(fields.closingMeter));
+        if (closing.lt(opening)) throw new BusinessError('The closing meter reading is below the opening meter reading.');
+        input.fields = { ...(input.fields ?? {}), operatingHours: closing.sub(opening).toFixed(2) };
+      },
+      onApproved: async (tx, ctx, doc) => {
+        if (!doc.machineId) return;
+        const closing = str(dataOf(doc).closingMeter);
+        if (!closing) return;
+        const m = await tx.machine.findUnique({ where: { id: doc.machineId } });
+        if (m && dec(closing).gt(m.hourMeter)) await tx.machine.update({ where: { id: m.id }, data: { hourMeter: closing } });
+        await this.timeline.record(tx, doc.machineId, { eventType: 'NOTE', title: `Usage recorded (${doc.docNo})`, detail: `Meter ${str(dataOf(doc).openingMeter) ?? ''} to ${closing}`, docType: 'RUS', docId: doc.id, docNo: doc.docNo, actorId: ctx.user.id });
+      },
+    });
+
+    this.engine.register('MNT', {
+      onSubmit: (_tx, _ctx, doc) => {
+        if (dataOf(doc).release === 'RELEASED' && !str(dataOf(doc).testResult)) {
+          return [{ reason: `Maintenance ${doc.docNo} releases equipment without a recorded test result`, roles: ['DIRECTOR'] }];
+        }
+      },
+      onApproved: async (tx, ctx, doc) => {
+        if (!doc.machineId) throw new BusinessError('Choose the equipment.');
+        const m = await tx.machine.findUniqueOrThrow({ where: { id: doc.machineId } });
+        const d = dataOf(doc);
+        const next = str(d.nextMaintenance);
+        const dates = { lastMaintenanceDate: doc.docDate, ...(next ? { nextMaintenanceDate: new Date(`${next}T00:00:00Z`) } : {}) };
+        let status = m.status;
+        if (d.release === 'BLOCKED' && ['AVAILABLE', 'RETURNED', 'DAMAGED', 'UNDER_MAINTENANCE'].includes(m.status)) status = 'UNDER_MAINTENANCE';
+        if (d.release === 'RELEASED' && ['UNDER_MAINTENANCE', 'DAMAGED'].includes(m.status)) status = 'AVAILABLE';
+        await tx.doc.update({ where: { id: doc.id }, data: { data: { ...d, previousStatus: m.status } as Prisma.InputJsonValue } });
+        await tx.machine.update({ where: { id: m.id }, data: { ...dates, status } });
+        await this.timeline.record(tx, m.id, { eventType: 'MAINTENANCE', title: `Maintenance ${doc.docNo}: ${d.release === 'RELEASED' ? 'released' : 'blocked'}`, detail: str(d.issue), docType: 'MNT', docId: doc.id, docNo: doc.docNo, actorId: ctx.user.id });
+      },
+      onCancelled: async (tx, ctx, doc, wasApproved) => {
+        if (!wasApproved || !doc.machineId) return;
+        const previous = str(dataOf(doc).previousStatus);
+        const m = await tx.machine.findUnique({ where: { id: doc.machineId } });
+        if (previous && m && ['UNDER_MAINTENANCE', 'AVAILABLE'].includes(m.status)) {
+          await tx.machine.update({ where: { id: m.id }, data: { status: previous as typeof m.status } });
+        }
+        await this.timeline.record(tx, doc.machineId, { eventType: 'MAINTENANCE', title: `Maintenance ${doc.docNo} cancelled`, detail: doc.cancelReason, docType: 'MNT', docId: doc.id, docNo: doc.docNo, actorId: ctx.user.id });
       },
     });
 

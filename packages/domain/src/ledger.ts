@@ -214,6 +214,62 @@ export function profitAndLoss(rows: TbRow[]) {
   return { income: income.map((r) => ({ code: r.code, name: r.name, amount: money2(signed(r)) })), expense: expense.map((r) => ({ code: r.code, name: r.name, amount: money2(signed(r).neg()) })), totalIncome: money2(ti), totalExpense: money2(te), profit: money2(ti.sub(te)) };
 }
 
+export type BalanceSheetLine = { code: string; name: string; amount: string };
+
+/**
+ * Balance sheet from cumulative account balances up to a date.
+ * Assets use the debit balance; liabilities and equity use the credit balance.
+ * Income less expenses accumulated to that date is shown with equity as retained result,
+ * because no year-end closing entry transfers it to capital.
+ */
+export function balanceSheet(rows: { code: string; name: string; type: AccountType; debit: Numeric; credit: Numeric }[]) {
+  const line = (r: (typeof rows)[number], creditNature: boolean): BalanceSheetLine => {
+    const net = dec(r.debit).sub(dec(r.credit));
+    return { code: r.code, name: r.name, amount: money2(creditNature ? net.neg() : net) };
+  };
+  const nonZero = (l: BalanceSheetLine) => !dec(l.amount).isZero();
+  const byCode = (a: BalanceSheetLine, b: BalanceSheetLine) => a.code.localeCompare(b.code);
+  const assets = rows.filter((r) => r.type === 'ASSET').map((r) => line(r, false)).filter(nonZero).sort(byCode);
+  const liabilities = rows.filter((r) => r.type === 'LIABILITY').map((r) => line(r, true)).filter(nonZero).sort(byCode);
+  const equity = rows.filter((r) => r.type === 'EQUITY').map((r) => line(r, true)).filter(nonZero).sort(byCode);
+  const total = (ls: BalanceSheetLine[]) => ls.reduce((s, l) => s.add(dec(l.amount)), new Decimal(0));
+  const income = rows.filter((r) => r.type === 'INCOME').reduce((s, r) => s.add(dec(r.credit)).sub(dec(r.debit)), new Decimal(0));
+  const expense = rows.filter((r) => r.type === 'EXPENSE').reduce((s, r) => s.add(dec(r.debit)).sub(dec(r.credit)), new Decimal(0));
+  const result = income.sub(expense);
+  const totalAssets = total(assets);
+  const totalLiabilities = total(liabilities);
+  const totalEquity = total(equity);
+  const liabilitiesAndEquity = totalLiabilities.add(totalEquity).add(result);
+  const difference = totalAssets.sub(liabilitiesAndEquity);
+  return {
+    assets, liabilities, equity,
+    totalAssets: money2(totalAssets),
+    totalLiabilities: money2(totalLiabilities),
+    totalEquity: money2(totalEquity),
+    retainedResult: money2(result),
+    totalLiabilitiesAndEquity: money2(liabilitiesAndEquity),
+    difference: money2(difference),
+    balanced: money(difference).isZero(),
+  };
+}
+
+/** Cash and bank movement for a period, grouped by the source document type of each posting. */
+export function cashMovement(lines: { source: string; debit: Numeric; credit: Numeric }[]) {
+  const groups = new Map<string, { inflow: Decimal; outflow: Decimal }>();
+  for (const l of lines) {
+    const g = groups.get(l.source) ?? { inflow: new Decimal(0), outflow: new Decimal(0) };
+    g.inflow = g.inflow.add(dec(l.debit));
+    g.outflow = g.outflow.add(dec(l.credit));
+    groups.set(l.source, g);
+  }
+  const rows = [...groups.entries()].sort(([a], [b]) => a.localeCompare(b)).map(([source, g]) => ({
+    source, inflow: money2(g.inflow), outflow: money2(g.outflow), net: money2(g.inflow.sub(g.outflow)),
+  }));
+  const inflow = rows.reduce((s, r) => s.add(dec(r.inflow)), new Decimal(0));
+  const outflow = rows.reduce((s, r) => s.add(dec(r.outflow)), new Decimal(0));
+  return { rows, inflow: money2(inflow), outflow: money2(outflow), net: money2(inflow.sub(outflow)) };
+}
+
 export const AGEING_BUCKETS = ['0-30', '31-60', '61-90', '91-180', '180+'] as const;
 
 /** Ageing of open items by days past their due date (or document date). */

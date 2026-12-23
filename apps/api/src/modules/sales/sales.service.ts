@@ -1,7 +1,7 @@
 import { Injectable, OnModuleInit } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
 import {
-  LOST_REASONS, adjustAdvances, allocateReceipt, assertProformaAllowed, canMoveLead, creditCheck, dec, isDue,
+  LOST_REASONS, adjustAdvances, allocateReceipt, assertProformaAllowed, canMoveLead, comparePoWithQuotation, creditCheck, dec, isDue,
   quoteFollowUpDate, validateLost, type CreditResult,
 } from '@sumesh/domain';
 import { PrismaService } from '../../prisma/prisma.service.js';
@@ -77,6 +77,28 @@ export class SalesService implements OnModuleInit {
     });
     this.engine.register('CPO', {
       afterConvert: async (tx, ctx, src) => { if (src.docType === 'QTN') await this.engine.setStage(tx, ctx, src, 'WON'); },
+      onSubmit: async (tx, _ctx, doc) => {
+        const link = await tx.documentLink.findFirst({ where: { childType: 'CPO', childId: doc.id, parentType: 'QTN' } });
+        if (!link) {
+          await tx.doc.update({ where: { id: doc.id }, data: { data: { ...((doc.data as Record<string, unknown>) ?? {}), poComparison: null } as Prisma.InputJsonValue } });
+          return;
+        }
+        const qtn = await tx.doc.findUnique({ where: { id: link.parentId }, include: { lines: { orderBy: { lineNo: 'asc' } } } });
+        if (!qtn) return;
+        const toLine = (l: { id: string; sourceLineId: string | null; itemId: string | null; description: string; qty: Prisma.Decimal; rate: Prisma.Decimal; discountPct: Prisma.Decimal; taxRatePct: Prisma.Decimal }) => ({
+          id: l.id, sourceLineId: l.sourceLineId, itemId: l.itemId, description: l.description, qty: l.qty.toString(), rate: l.rate.toString(), discountPct: l.discountPct.toString(), taxRatePct: l.taxRatePct.toString(),
+        });
+        const result = comparePoWithQuotation(qtn.docNo, qtn.lines.map(toLine), doc.lines.map(toLine));
+        const differences = [...result.differences];
+        if (qtn.customerId && doc.customerId && qtn.customerId !== doc.customerId) {
+          differences.unshift({ line: 'Customer', field: 'Description', quotation: qtn.partyName ?? qtn.customerId, po: doc.partyName ?? doc.customerId });
+        }
+        const comparison = { ...result, differences, matched: differences.length === 0 };
+        await tx.doc.update({ where: { id: doc.id }, data: { data: { ...((doc.data as Record<string, unknown>) ?? {}), poComparison: comparison } as unknown as Prisma.InputJsonValue } });
+        if (!comparison.matched) {
+          return [{ reason: `Customer PO differs from quotation ${qtn.docNo} in ${differences.length} place(s): ${[...new Set(differences.map((d) => d.field.toLowerCase()))].join(', ')}`, roles: ['SALES_MANAGER', 'DIRECTOR'] }];
+        }
+      },
     });
 
     this.engine.register('RCPT', {

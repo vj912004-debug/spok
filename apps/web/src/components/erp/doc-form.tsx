@@ -1,7 +1,7 @@
 'use client';
 
 import Link from 'next/link';
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import {
   ArrowRightLeft, Check, Copy, FileText, GitBranch, Plus, Printer, Save, Send, Mail, Trash2, X, XCircle, Lock, Unlock,
@@ -21,6 +21,8 @@ import { BillingExtras } from './billing-extras';
 import { RentalExtras } from './rental-extras';
 import { ServiceExtras } from './service-extras';
 import { SendDocModal } from './engage';
+import { PartyContext } from './party-context';
+import { ReuseLines } from './reuse-lines';
 
 export type Line = {
   key: string; id?: string; itemId: string | null; itemLabel?: string | null; description: string; hsn: string; uom: string;
@@ -104,6 +106,52 @@ export function DocForm({ type, id }: { type: string; id: string | null }) {
     return () => window.removeEventListener('beforeunload', warn);
   }, [dirty]);
 
+  const localKey = `sumesh_local_draft:${type}:${id ?? 'new'}`;
+  const [localDraft, setLocalDraft] = useState<{ header: Header; lines: Line[]; savedAt: string } | null>(null);
+  const [serverDraftRef, setServerDraftRef] = useState<{ module: string; formKey: string } | null>(null);
+  const autoPaymentTerms = useRef<string | null>(null);
+  useEffect(() => {
+    if (id) return;
+    try {
+      const raw = localStorage.getItem(localKey);
+      if (raw) setLocalDraft(JSON.parse(raw));
+    } catch { /* ignore unreadable local draft */ }
+  }, [id, localKey]);
+  useEffect(() => {
+    if (id || typeof window === 'undefined') return;
+    const draftId = new URLSearchParams(window.location.search).get('serverDraft');
+    if (!draftId) return;
+    api<{ id: string; module: string; formKey: string; updatedAt: string; payload?: { docType?: string; input?: { docDate?: string; customerId?: string | null; vendorId?: string | null; fields?: Record<string, unknown>; lines?: Record<string, unknown>[] } } }[]>('/workspace/drafts')
+      .then((rows) => {
+        const row = rows.find((r) => r.id === draftId);
+        const input = row?.payload?.input;
+        if (!row || !input || row.payload?.docType !== type) return;
+        setLocalDraft({
+          savedAt: row.updatedAt,
+          header: {
+            docDate: input.docDate?.slice(0, 10) || today(),
+            customerId: input.customerId ?? null,
+            vendorId: input.vendorId ?? null,
+            partyLabel: '',
+            partyState: null,
+            fields: { ...(input.fields ?? {}) },
+          },
+          lines: (input.lines ?? []).length
+            ? (input.lines ?? []).map((l) => ({ ...blankLine(), ...l, key: `off${++seq}`, description: s(l.description) } as Line))
+            : form.lines ? [blankLine()] : [],
+        });
+        setServerDraftRef({ module: row.module, formKey: row.formKey });
+      })
+      .catch(() => undefined);
+  }, [id, type, form.lines]);
+  useEffect(() => {
+    if (!dirty) return;
+    const t = setTimeout(() => {
+      try { localStorage.setItem(localKey, JSON.stringify({ header, lines, savedAt: new Date().toISOString() })); } catch { /* storage full */ }
+    }, 800);
+    return () => clearTimeout(t);
+  }, [dirty, header, lines, localKey]);
+
   const isNew = !id;
   const editable = isNew ? can(`${def.module}:create`) : !!doc?.actions.includes('edit');
   const setField = (k: string, v: unknown) => { setHeader((h) => ({ ...h, fields: { ...h.fields, [k]: v } })); setDirty(true); };
@@ -142,6 +190,12 @@ export function DocForm({ type, id }: { type: string; id: string | null }) {
         ? await api<{ id: string; docNo: string }>(`/docs/${type}`, { method: 'POST', body: JSON.stringify(payload()) })
         : await api<{ id: string; docNo: string }>(`/docs/${type}/${id}`, { method: 'PUT', body: JSON.stringify(payload()) });
       setDirty(false); setErrors({});
+      try { localStorage.removeItem(localKey); } catch { /* ignore */ }
+      setLocalDraft(null);
+      if (serverDraftRef) {
+        await api(`/workspace/drafts?module=${encodeURIComponent(serverDraftRef.module)}&formKey=${encodeURIComponent(serverDraftRef.formKey)}`, { method: 'DELETE' }).catch(() => undefined);
+        setServerDraftRef(null);
+      }
       toast.ok(`${def.label} ${r.docNo} saved`);
       if (isNew) router.replace(`${def.route}/${r.id}`);
       else await load();
@@ -206,6 +260,13 @@ export function DocForm({ type, id }: { type: string; id: string | null }) {
         {doc?.chain?.nodes && doc.chain.nodes.length > 1 ? <ChainStrip nodes={doc.chain.nodes} /> : null}
         {doc?.status === 'CANCELLED' ? <div className="rounded border border-red-200 bg-red-50 px-3 py-2 text-sm text-red-700">Cancelled: {doc.cancelReason}</div> : null}
         <ErrorNote>{error}</ErrorNote>
+        {localDraft && isNew && editable ? (
+          <div className="flex flex-wrap items-center gap-2 rounded border border-amber-200 bg-amber-50 px-3 py-2 text-xs text-amber-900">
+            <span>{serverDraftRef ? `A saved offline entry from ${new Date(localDraft.savedAt).toLocaleString('en-IN')} is waiting on the server. Restore it, complete the missing details and save.` : `An unsaved draft of this form from ${new Date(localDraft.savedAt).toLocaleString('en-IN')} is stored on this device.`}</span>
+            <Btn size="xs" onClick={() => { setHeader(localDraft.header); setLines(localDraft.lines); setDirty(true); setLocalDraft(null); }}>Restore draft</Btn>
+            <Btn size="xs" kind="ghost" onClick={() => { try { localStorage.removeItem(localKey); } catch { /* ignore */ } setLocalDraft(null); }}>Discard</Btn>
+          </div>
+        ) : null}
 
         <Panel>
           <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-4">
@@ -228,6 +289,25 @@ export function DocForm({ type, id }: { type: string; id: string | null }) {
                 />
               </Field>
             ) : null}
+            {form.party === 'customer' && header.customerId ? (
+              <div className="sm:col-span-2 lg:col-span-4">
+                <PartyContext
+                  customerId={header.customerId}
+                  onLoaded={(c) => {
+                    if (!isNew || !form.fields.some((f) => f.key === 'paymentTerms') || !c.paymentTerms) return;
+                    const terms = String(c.paymentTerms).replaceAll('_', ' ');
+                    const previousAuto = autoPaymentTerms.current;
+                    setHeader((h) => {
+                      if (h.customerId !== c.id) return h;
+                      const current = h.fields.paymentTerms;
+                      if (current && current !== previousAuto) return h;
+                      autoPaymentTerms.current = terms;
+                      return current === terms ? h : { ...h, fields: { ...h.fields, paymentTerms: terms } };
+                    });
+                  }}
+                />
+              </div>
+            ) : null}
             {form.fields.map((f) => (
               <HeaderField key={f.key} f={f} value={header.fields[f.key]} error={errors[f.key]} disabled={!editable} customerId={header.customerId} doc={doc}
                 onChange={(v, hit) => {
@@ -241,6 +321,9 @@ export function DocForm({ type, id }: { type: string; id: string | null }) {
           </div>
         </Panel>
 
+        {form.lines && editable && isNew && ['QTN', 'SQ', 'RQ'].includes(type) ? (
+          <ReuseLines type={type} customerId={header.customerId} lines={lines} onChange={(ls) => { setLines(ls); setDirty(true); }} />
+        ) : null}
         {form.lines ? (
           <LineGrid type={type} form={form} lines={lines} editable={editable} errors={errors} balances={doc?.conversions.length ? doc.balances : undefined}
             onChange={(ls) => { setLines(ls); setDirty(true); }} />
@@ -381,7 +464,7 @@ function LineGrid({ type, form, lines, editable, errors, balances, onChange }: {
               <th className="min-w-[14rem] px-1 py-1.5">Item / description</th>
               {showMachine ? <th className="min-w-[9rem] px-1 py-1.5">Serial</th> : null}
               {showStore ? <th className="min-w-[9rem] px-1 py-1.5">Store</th> : null}
-              {form.tax ? <th className="px-1 py-1.5">HSN</th> : null}
+              {form.tax || type === 'RDC' ? <th className="px-1 py-1.5">HSN</th> : null}
               <th className="px-1 py-1.5 text-right">Qty</th>
               <th className="px-1 py-1.5">UOM</th>
               {extra.map((f) => <th key={f.key} className="px-1 py-1.5">{f.label}</th>)}
@@ -401,12 +484,17 @@ function LineGrid({ type, form, lines, editable, errors, balances, onChange }: {
                         const ex = (h?.extra ?? {}) as { name?: string; uom?: string; hsnCode?: string; gstRate?: string; sellingPrice?: string; purchaseCost?: string };
                         set(i, { itemId: v, itemLabel: h?.label, description: ex.name ?? l.description, uom: ex.uom ?? l.uom, hsn: ex.hsnCode ?? l.hsn, taxRatePct: form.tax && ex.gstRate ? String(ex.gstRate) : l.taxRatePct, rate: String((form.party === 'vendor' ? ex.purchaseCost : ex.sellingPrice) ?? l.rate) });
                       }} />
-                    <TextIn value={l.description} disabled={!editable} onChange={(e) => set(i, { description: e.target.value })} placeholder="Description" className="h-7 text-xs" error={!!errors[`lines.${i}.description`]} />
+                    {type === 'RDC' || type === 'PO' ? (
+                      <textarea value={l.description} disabled={!editable} onChange={(e) => set(i, { description: e.target.value })} placeholder="Item details (one line per row, as printed)" rows={Math.min(12, Math.max(2, l.description.split('\n').length))} aria-label={`Item details for line ${i + 1}`}
+                        className={`w-full rounded border bg-white px-2 py-1 text-xs outline-none focus:border-[var(--navy)] disabled:bg-[var(--surface-muted)] ${errors[`lines.${i}.description`] ? 'border-red-500' : 'border-[var(--border)]'}`} />
+                    ) : (
+                      <TextIn value={l.description} disabled={!editable} onChange={(e) => set(i, { description: e.target.value })} placeholder="Description" className="h-7 text-xs" error={!!errors[`lines.${i}.description`]} />
+                    )}
                   </div>
                 </td>
                 {showMachine ? <td className={cell}><LabelledPicker compact kind="machine" value={l.machineId} disabled={!editable} onChange={(v) => set(i, { machineId: v })} placeholder="Serial" /></td> : null}
                 {showStore ? <td className={cell}><LabelledPicker compact kind="warehouse" value={l.warehouseId} disabled={!editable} onChange={(v) => set(i, { warehouseId: v })} placeholder="Header store" /></td> : null}
-                {form.tax ? <td className={cell}><TextIn value={l.hsn} disabled={!editable} onChange={(e) => set(i, { hsn: e.target.value.replace(/\D/g, '').slice(0, 8) })} className="h-7 w-20 text-xs" /></td> : null}
+                {form.tax || type === 'RDC' ? <td className={cell}><TextIn value={l.hsn} disabled={!editable} onChange={(e) => set(i, { hsn: e.target.value.replace(/\D/g, '').slice(0, 8) })} className="h-7 w-20 text-xs" aria-label={`HSN for line ${i + 1}`} /></td> : null}
                 <td className={cell}>{numIn(i, 'qty')}</td>
                 <td className={cell}><TextIn value={l.uom} disabled={!editable} onChange={(e) => set(i, { uom: e.target.value.toUpperCase().slice(0, 10) })} className="h-7 w-14 text-xs" /></td>
                 {extra.map((f) => (
@@ -414,7 +502,7 @@ function LineGrid({ type, form, lines, editable, errors, balances, onChange }: {
                     {f.kind === 'select'
                       ? <SelectIn value={s(l.data[f.key])} disabled={!editable} options={f.options ?? []} onChange={(e) => set(i, { data: { ...l.data, [f.key]: e.target.value } })} className="h-7 w-28 text-xs" />
                       : f.kind === 'date' ? <DateIn value={s(l.data[f.key])} disabled={!editable} onChange={(v) => set(i, { data: { ...l.data, [f.key]: v } })} className="w-32" />
-                      : <TextIn value={s(l.data[f.key])} disabled={!editable} onChange={(e) => set(i, { data: { ...l.data, [f.key]: e.target.value } })} className={`h-7 text-xs ${f.kind === 'number' || f.kind === 'money' ? 'w-20 text-right' : 'w-28'}`} />}
+                      : <TextIn value={s(l.data[f.key])} disabled={!editable || !!f.readOnly} onChange={(e) => set(i, { data: { ...l.data, [f.key]: e.target.value } })} className={`h-7 text-xs ${f.kind === 'number' || f.kind === 'money' ? 'w-20 text-right' : 'w-28'}`} />}
                   </td>
                 ))}
                 {form.tax ? <>

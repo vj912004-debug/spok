@@ -130,6 +130,7 @@ export class AuthService {
         firstName: user.firstName,
         lastName: user.lastName,
         customerId: (user as { customerId?: string | null }).customerId ?? null,
+        vendorId: (user as { vendorId?: string | null }).vendorId ?? null,
         role: {
           id: user.role.id,
           code: user.role.code,
@@ -161,6 +162,7 @@ export class AuthService {
       twoFactorEnabled: user.twoFactorEnabled,
       lastLoginAt: user.lastLoginAt,
       customerId: user.customerId,
+      vendorId: user.vendorId,
       role: {
         id: user.role.id,
         code: user.role.code,

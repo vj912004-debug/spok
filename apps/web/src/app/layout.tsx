@@ -17,8 +17,8 @@ const body = Source_Sans_3({
 });
 
 export const metadata: Metadata = {
-  title: 'Sumesh AI Assistant',
-  description: 'AI Assistant for Sumesh Petroleum',
+  title: 'Sumesh Petroleum ERP 360° AI',
+  description: 'Manufacturing, rental and service ERP for Sumesh Petroleum',
   manifest: '/manifest.webmanifest',
   appleWebApp: { capable: true, title: 'Sumesh AI' },
 };
